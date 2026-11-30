@@ -57,6 +57,9 @@ let
 
   reserved = failedWith "hush" { services.hush = minter // { principals.drop = { users = [ "root" ]; credentials = [ "anthropic-work" ]; }; }; };
   both = failedWith "hush" { imports = [ self.nixosModules.hush-cred ]; services.hush = minter; services.hush-cred = minter; };
+  geminiOnly = eval "hush" { services.hush = minter // { instances.gemini.kind = "antigravity"; }; };
+  geminiRefused = map (a: a.message) (builtins.filter (a: !a.assertion) geminiOnly.config.assertions);
+  geminiFenced = pkgs.lib.any (pkgs.lib.hasInfix "/oauth2.googleapis.com/") geminiOnly.config.services.dnsmasq.settings.nftset;
   oldWarns = (eval "hush-cred" { services.hush-cred = minter; }).config.warnings;
   newWarns = (eval "hush" { services.hush = minter; }).config.warnings;
   newUnits = (eval "hush" { services.hush = minter // { credUsers = [ "root" ]; dropUsers = [ "root" ]; }; }).config.systemd;
@@ -65,6 +68,8 @@ in
 assert pkgs.lib.assertMsg (missedOld == [ ]) "services.hush-cred: a container bind exposing the minter socket passed: ${toString missedOld}";
 assert pkgs.lib.assertMsg (missedNew == [ ]) "services.hush: a container bind exposing a minter socket passed: ${toString missedNew}";
 assert pkgs.lib.assertMsg (clean == [ ]) "an unrelated bind was refused: ${toString clean}";
+assert pkgs.lib.assertMsg (geminiRefused == [ ]) "an instance with only kind = antigravity was refused: ${toString geminiRefused}";
+assert pkgs.lib.assertMsg geminiFenced "an instance with only kind = antigravity left oauth2.googleapis.com out of the dnsmasq nftset";
 assert pkgs.lib.assertMsg (reserved != [ ]) "services.hush accepted a principal named drop";
 assert pkgs.lib.assertMsg (both != [ ]) "services.hush and services.hush-cred were both enabled";
 assert pkgs.lib.assertMsg (pkgs.lib.any (pkgs.lib.hasPrefix "services.hush-cred is services.hush") oldWarns) "the old name gave no deprecation warning";

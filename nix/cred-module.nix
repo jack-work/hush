@@ -297,6 +297,7 @@ let
     pinnedTokenUrl = {
       chatgpt = "https://auth.openai.com/oauth/token";
       anthropic = "https://console.anthropic.com/v1/oauth/token";
+      antigravity = "https://oauth2.googleapis.com/token";
     };
 
     egressUrls = lib.concatMap (i: if i.kind == "exec" then [ ] else if pinnedTokenUrl ? ${i.kind} then [ pinnedTokenUrl.${i.kind} ] else lib.filter (u: u != null) [ i.tokenUrl i.deviceUrl i.githubTokenUrl ])

@@ -24,6 +24,7 @@ const (
 	KindRefreshToken = "refresh_token"
 	KindCopilot      = "copilot"
 	KindChatGPT      = "chatgpt"
+	KindAntigravity  = "antigravity"
 )
 
 type Instance struct {
@@ -112,6 +113,9 @@ func ParseConfig(data []byte) (*Config, error) {
 			c.Instances[name] = in
 		case KindAnthropic:
 			in = in.anthropicDefaults()
+			c.Instances[name] = in
+		case KindAntigravity:
+			in = in.antigravityDefaults()
 			c.Instances[name] = in
 		}
 		if err := in.validate(name); err != nil {
@@ -208,6 +212,12 @@ func (in Instance) validate(name string) error {
 		}
 		return nil
 	}
+	if in.Kind == KindAntigravity {
+		if in.AuthorizeURL != oauth.AntigravityAuthorizeURL || in.TokenURL != oauth.AntigravityTokenURL || in.ClientID != oauth.AntigravityClientID || in.RedirectURI != oauth.AntigravityRedirectURI || in.Scopes != oauth.AntigravityScopes || in.DeviceURL != "" || in.GitHubTokenURL != "" {
+			return fail("Antigravity endpoints, client, callback and scopes are pinned")
+		}
+		return nil
+	}
 	need := map[string]string{"token_url": in.TokenURL}
 	switch in.Kind {
 	case KindRefreshToken:
@@ -223,7 +233,7 @@ func (in Instance) validate(name string) error {
 			return fail("authorize_url and redirect_uri belong to kind %q", KindRefreshToken)
 		}
 	default:
-		return fail("kind must be %q, %q, %q, %q or %q, not %q", KindAnthropic, KindRefreshToken, KindCopilot, KindChatGPT, KindExec, in.Kind)
+		return fail("kind must be %q, %q, %q, %q, %q or %q, not %q", KindAnthropic, KindAntigravity, KindRefreshToken, KindCopilot, KindChatGPT, KindExec, in.Kind)
 	}
 	for key, raw := range need {
 		if raw == "" {
@@ -269,6 +279,10 @@ func (in Instance) OAuthConfig(name string) oauth.Config {
 		c.AuthorizeURL = in.AuthorizeURL
 		c.RedirectURI = in.RedirectURI
 		c.Grant = oauth.GrantAnthropic
+	case KindAntigravity:
+		c.AuthorizeURL = in.AuthorizeURL
+		c.RedirectURI = in.RedirectURI
+		c.Grant = oauth.GrantAntigravity
 	}
 	return c
 }
@@ -341,6 +355,25 @@ func (in Instance) anthropicDefaults() Instance {
 	}
 	if in.Scopes == "" {
 		in.Scopes = oauth.AnthropicScopes
+	}
+	return in
+}
+
+func (in Instance) antigravityDefaults() Instance {
+	if in.AuthorizeURL == "" {
+		in.AuthorizeURL = oauth.AntigravityAuthorizeURL
+	}
+	if in.TokenURL == "" {
+		in.TokenURL = oauth.AntigravityTokenURL
+	}
+	if in.ClientID == "" {
+		in.ClientID = oauth.AntigravityClientID
+	}
+	if in.RedirectURI == "" {
+		in.RedirectURI = oauth.AntigravityRedirectURI
+	}
+	if in.Scopes == "" {
+		in.Scopes = oauth.AntigravityScopes
 	}
 	return in
 }

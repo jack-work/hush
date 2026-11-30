@@ -3,6 +3,7 @@ let
   hush = self.packages.${pkgs.stdenv.hostPlatform.system}.hush;
   instances = {
     anthropic-max.kind = "anthropic";
+    gemini.kind = "antigravity";
     anthropic-work = {
       kind = "refresh_token";
       clientId = "c";

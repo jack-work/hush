@@ -23,7 +23,7 @@ func AnthropicPinned(cfg Config) bool {
 	return cfg.TokenURL == AnthropicTokenURL && cfg.ClientID == AnthropicClientID && cfg.AuthorizeURL == AnthropicAuthorizeURL && cfg.RedirectURI == AnthropicRedirectURI && cfg.Scopes == AnthropicScopes
 }
 
-func validAnthropicToken(s string) bool {
+func validTokenText(s string) bool {
 	if len(s) == 0 || len(s) > 16384 {
 		return false
 	}
@@ -45,7 +45,7 @@ func (anthropicGrant) Validate(cfg Config, tok Tokens) error {
 	if !AnthropicPinned(cfg) {
 		return fmt.Errorf("anthropic: OAuth endpoints, client, callback and scopes must be pinned")
 	}
-	if !validAnthropicToken(tok.AccessToken) || !validAnthropicToken(tok.RefreshToken) || tok.ExpiresIn <= 0 || tok.ExpiresIn > maxAnthropicLifetime {
+	if !validTokenText(tok.AccessToken) || !validTokenText(tok.RefreshToken) || tok.ExpiresIn <= 0 || tok.ExpiresIn > maxAnthropicLifetime {
 		return fmt.Errorf("anthropic: complete token pair required")
 	}
 	return nil
@@ -104,7 +104,7 @@ func anthropicTokenRequest(ctx context.Context, doer httpDoer, contentType strin
 	if doc.Refresh == "" {
 		return Tokens{}, fmt.Errorf("%w: missing Anthropic refresh token", ErrRefreshPermanent)
 	}
-	if !validAnthropicToken(doc.Access) || !validAnthropicToken(doc.Refresh) || doc.ExpiresIn <= 0 || doc.ExpiresIn > maxAnthropicLifetime {
+	if !validTokenText(doc.Access) || !validTokenText(doc.Refresh) || doc.ExpiresIn <= 0 || doc.ExpiresIn > maxAnthropicLifetime {
 		return Tokens{}, fmt.Errorf("%w: invalid Anthropic token response", ErrRefreshTransient)
 	}
 	return Tokens{AccessToken: doc.Access, RefreshToken: doc.Refresh, ExpiresIn: doc.ExpiresIn}, nil

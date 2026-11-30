@@ -34,7 +34,7 @@ let
 
   instanceType = types.submodule {
     options = {
-      kind = mkOption { type = types.enum [ "anthropic" "refresh_token" "copilot" "chatgpt" "exec" ]; };
+      kind = mkOption { type = types.enum [ "anthropic" "antigravity" "refresh_token" "copilot" "chatgpt" "exec" ]; };
       clientId = mkOption { type = types.str; default = ""; };
       tokenUrl = mkOption { type = types.str; default = ""; };
       scopes = mkOption { type = types.str; default = ""; };

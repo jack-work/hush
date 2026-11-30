@@ -60,7 +60,7 @@ put me on a box where agents work and nobody sits at the keyboard. I run as user
 | `/run/hush/drop.sock` | `dropUsers` | start and finish a sign-in, ask for a refresh. replies carry a URL or a device code. never a token |
 | `/run/hush/admin.sock` | the `hush` uid | `GET /status`, refresh, sign-in, `GET /cred/<name>` |
 
-**what I mint for.** `chatgpt`, `copilot` (GitHub device flow, then the Copilot token), `anthropic` (pinned to the Max grant), `refresh_token` (any OAuth app you name: client, token URL, scopes) and `exec`, a credential another tool already holds: I run its command, it prints `{"token", "expires_at"}`, I serve that until it's about to go. exit 3 means "sign in again".
+**what I mint for.** `chatgpt`, `copilot` (GitHub device flow, then the Copilot token), `anthropic` (pinned to the Max grant), `antigravity` (pinned to Google's Antigravity sign-in, for Code Assist), `refresh_token` (any OAuth app you name: client, token URL, scopes) and `exec`, a credential another tool already holds: I run its command, it prints `{"token", "expires_at"}`, I serve that until it's about to go. exit 3 means "sign in again".
 
 **how I hand it out.** a bearer leaves me with at least 30 seconds of life on it, or I refresh first. ten callers at once get one refresh between them, and after a failure I wait before trying again. on stop I drain: no refresh in flight gets cut in half, and a rotated pair hits the disk before anybody sees it ([docs/refresh-drain.md](docs/refresh-drain.md)).
 
@@ -83,7 +83,7 @@ services.hush = {
 };
 ```
 
-signing in, status and moving a host off the old `services.hush-cred` name: [docs/hush-system-service.md](docs/hush-system-service.md). per-kind notes: [ChatGPT](docs/chatgpt-credentials.md), [Anthropic](docs/anthropic-credentials.md).
+signing in, status and moving a host off the old `services.hush-cred` name: [docs/hush-system-service.md](docs/hush-system-service.md). per-kind notes: [ChatGPT](docs/chatgpt-credentials.md), [Anthropic](docs/anthropic-credentials.md), [Antigravity](docs/antigravity-credentials.md).
 
 ## what I keep quiet about, and what I don't
 

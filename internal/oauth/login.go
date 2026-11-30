@@ -54,6 +54,13 @@ func (m *Manager) CompleteAnthropicLogin(ctx context.Context, cfg Config, code, 
 	})
 }
 
+func (m *Manager) CompleteAntigravityLogin(ctx context.Context, cfg Config, code, verifier string) error {
+	pinned := cfg.Grant == GrantAntigravity && AntigravityPinned(cfg)
+	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
+		return ExchangeAntigravityCode(ctx, client, code, verifier)
+	})
+}
+
 func (m *Manager) completeLogin(ctx context.Context, cfg Config, pinned bool, exchange func(context.Context, httpDoer) (Tokens, error)) error {
 	if err := m.begin(); err != nil {
 		return err

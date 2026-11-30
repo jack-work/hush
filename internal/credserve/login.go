@@ -55,6 +55,8 @@ func (l *Login) Run(ctx context.Context) (result error) {
 		tok, err = l.pasteLogin(ctx, in)
 	case KindAnthropic:
 		tok, err = l.anthropicLogin(ctx, in)
+	case KindAntigravity:
+		tok, err = l.antigravityLogin(ctx, in)
 	case KindCopilot:
 		tok, err = l.copilot(ctx, in)
 	case KindChatGPT:

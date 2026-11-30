@@ -60,7 +60,7 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 	prefix := "/login-" + action + "/"
 	name := strings.TrimPrefix(r.URL.Path, prefix)
 	in, ok := s.cfg.Instances[name]
-	if !ok || name == "" || strings.Contains(name, "/") || (in.Kind != KindChatGPT && in.Kind != KindAnthropic && in.Kind != KindCopilot) {
+	if !ok || name == "" || strings.Contains(name, "/") || (in.Kind != KindChatGPT && in.Kind != KindAnthropic && in.Kind != KindAntigravity && in.Kind != KindCopilot) {
 		writeError(w, 404, "unknown_credential", "no such credential")
 		return true
 	}
@@ -161,9 +161,12 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance) {
 		}
 	})
 	authorize := anthropicAuthorizeURL(pkce, state)
-	if in.Kind == KindChatGPT {
+	switch in.Kind {
+	case KindChatGPT:
 		q := url.Values{"client_id": {oauth.ChatGPTClientID}, "redirect_uri": {oauth.ChatGPTRedirectURI}, "response_type": {"code"}, "scope": {oauth.ChatGPTScopes}, "code_challenge": {pkce.Challenge}, "code_challenge_method": {"S256"}, "state": {state}, "id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}, "originator": {"codex_cli_rs"}, "prompt": {"login"}}
 		authorize = oauth.ChatGPTAuthorizeURL + "?" + q.Encode()
+	case KindAntigravity:
+		authorize = antigravityAuthorizeURL(pkce, state)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"status": "started", "authorize_url": authorize, "handle": handle})
@@ -178,10 +181,18 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 	state := ""
-	if in.Kind == KindAnthropic {
+	switch in.Kind {
+	case KindAnthropic:
 		var found bool
 		code, state, found = strings.Cut(strings.TrimSpace(code), "#")
 		if !found || code == "" || state == "" || strings.ContainsAny(code+state, " \t\r\n\x00") || subtle.ConstantTimeCompare([]byte(state), []byte(pending.state)) != 1 {
+			s.mu.Unlock()
+			writeError(w, 400, "invalid_login", "login refused")
+			return
+		}
+	case KindAntigravity:
+		var ok bool
+		if code, ok = antigravityCallbackCode(code, pending.state); !ok {
 			s.mu.Unlock()
 			writeError(w, 400, "invalid_login", "login refused")
 			return
@@ -200,12 +211,18 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	var err error
-	if in.Kind == KindAnthropic {
+	switch in.Kind {
+	case KindAnthropic:
 		err = s.mgr.CompleteAnthropicLogin(ctx, in.OAuthConfig(name), code, state, pending.verifier)
-	} else {
+	case KindAntigravity:
+		err = s.mgr.CompleteAntigravityLogin(ctx, in.OAuthConfig(name), code, pending.verifier)
+	default:
 		err = s.mgr.CompleteChatGPTLogin(ctx, in.OAuthConfig(name), code, pending.verifier)
 	}
 	if err != nil {
+		if errors.Is(err, oauth.ErrClientSecretRequired) {
+			s.logger.Printf("cred: login %s refused: the Google OAuth client asks for its client secret", name)
+		}
 		s.writeOperationError(w, name, err)
 		return
 	}

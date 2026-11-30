@@ -274,7 +274,7 @@ func (s *Server) pinnedStale(name string, l oauth.Lease) bool {
 	switch in.Kind {
 	case KindChatGPT:
 		return !oauth.ValidAccountID(l.AccountID) || l.Config != in.OAuthConfig(name)
-	case KindAnthropic:
+	case KindAnthropic, KindAntigravity:
 		return l.Config != in.OAuthConfig(name)
 	}
 	return false

@@ -14,6 +14,16 @@ type httpDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
+func refusingRedirects(doer httpDoer) (*http.Client, bool) {
+	client, ok := doer.(*http.Client)
+	if !ok || client == nil {
+		return nil, false
+	}
+	copy := *client
+	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &copy, true
+}
+
 func defaultHTTPClient() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second}
 }

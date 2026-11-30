@@ -115,7 +115,7 @@ func TestChatGPTRefreshRotationTupleAndRestart(t *testing.T) {
 
 func TestChatGPTTokenFailuresNeverEchoSecrets(t *testing.T) {
 	for _, body := range []string{`{"error":"TOKEN_CANARY","error_description":"refresh-seed callback_code id_token access_token"}`, `{"access_token":"TOKEN_CANARY","refresh_token":"refresh-seed"}`, `<html>TOKEN_CANARY</html>`} {
-		_, err := chatGPTGrant{}.Mint(context.Background(), fakeDoer{status: 400, body: body}, chatGPTConfig(), "refresh-seed")
+		_, err := chatGPTGrant{}.Mint(context.Background(), fakeDoer{status: 400, body: body}.client(), chatGPTConfig(), "refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("unsafe token error %v", err)
 		}
@@ -147,7 +147,7 @@ func TestChatGPTRejectsAccountChangesAndFailedPersistence(t *testing.T) {
 				}
 			}
 			raw, _ := json.Marshal(map[string]any{"access_token": chatGPTJWT(account), "refresh_token": "successor-secret", "expires_in": 3600})
-			m.httpClient = fakeDoer{status: 200, body: string(raw)}
+			m.httpClient = fakeDoer{status: 200, body: string(raw)}.client()
 			if _, err := m.Refresh(cfg.Name); err == nil {
 				t.Fatal("invalid successor published")
 			}
@@ -197,7 +197,7 @@ func TestChatGPTPublishedRotationSurvivesProcessCrash(t *testing.T) {
 			os.Exit(5)
 		}
 		raw, _ := json.Marshal(map[string]any{"access_token": chatGPTJWT("account_1"), "refresh_token": "persisted-successor", "expires_in": 3600})
-		manager.httpClient = fakeDoer{status: 200, body: string(raw)}
+		manager.httpClient = fakeDoer{status: 200, body: string(raw)}.client()
 		if _, err := manager.Refresh("chatgpt-personal"); err != nil {
 			os.Exit(6)
 		}

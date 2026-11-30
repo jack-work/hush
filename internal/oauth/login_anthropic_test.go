@@ -87,7 +87,7 @@ func TestAnthropicFailedLoginLeavesTheOldChainAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(m.filePath(cfg.Name))
-	m.httpClient = fakeDoer{status: 400, body: `{"error":"invalid_grant","error_description":"CODE_CANARY"}`}
+	m.httpClient = fakeDoer{status: 400, body: `{"error":"invalid_grant","error_description":"CODE_CANARY"}`}.client()
 	if err := m.BeginLogin(cfg.Name); err != nil {
 		t.Fatal(err)
 	}

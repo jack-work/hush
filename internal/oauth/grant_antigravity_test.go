@@ -142,11 +142,11 @@ func TestAntigravityRefreshIsAPublicClientFormAndRunsOncePerBurst(t *testing.T) 
 }
 
 func TestAntigravityRefreshTakesARotatedRefreshToken(t *testing.T) {
-	tok, err := (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","refresh_token":"1//rotated","expires_in":3599}`}, antigravityConfig(), "1//refresh-seed")
+	tok, err := (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","refresh_token":"1//rotated","expires_in":3599}`}.client(), antigravityConfig(), "1//refresh-seed")
 	if err != nil || tok.RefreshToken != "1//rotated" || tok.AccessToken != "ya29.new" || tok.ExpiresIn != 3599 {
 		t.Fatalf("got %+v %v", tok, err)
 	}
-	tok, err = (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","expires_in":3599}`}, antigravityConfig(), "1//refresh-seed")
+	tok, err = (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","expires_in":3599}`}.client(), antigravityConfig(), "1//refresh-seed")
 	if err != nil || tok.RefreshToken != "1//refresh-seed" {
 		t.Fatalf("omitted refresh token not kept: %+v %v", tok, err)
 	}
@@ -195,7 +195,7 @@ func TestAntigravityTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) 
 		{200, `TOKEN_CANARY`, false, false},
 		{200, `{"access_token":"TOKEN_CANARY","expires_in":0}`, false, false},
 	} {
-		_, err := (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}, antigravityConfig(), "1//refresh-seed")
+		_, err := (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), antigravityConfig(), "1//refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("%d: unsafe or missing error %v", tc.status, err)
 		}
@@ -251,5 +251,24 @@ func TestAntigravityRefusedRefreshLatchesTheCredCommandAndLeaksNothing(t *testin
 	raw, _ := os.ReadFile(m.filePath(cfg.Name))
 	if strings.Contains(string(raw), "refresh-seed") || strings.Contains(string(raw), "access-seed") {
 		t.Fatal("token on disk in the clear")
+	}
+}
+
+func TestPinnedTokenRequestsRefuseADoerWhoseRedirectsTheyCannotRefuse(t *testing.T) {
+	for name, mint := range map[string]func(httpDoer) (Tokens, error){
+		"antigravity": func(d httpDoer) (Tokens, error) {
+			return (antigravityGrant{}).Mint(context.Background(), d, antigravityConfig(), "1//refresh-seed")
+		},
+		"anthropic": func(d httpDoer) (Tokens, error) {
+			return (anthropicGrant{}).Mint(context.Background(), d, anthropicConfig(), "refresh-seed")
+		},
+		"chatgpt": func(d httpDoer) (Tokens, error) {
+			return chatGPTGrant{}.Mint(context.Background(), d, chatGPTConfig(), "refresh-seed")
+		},
+	} {
+		doer := &unreachableDoer{}
+		if _, err := mint(doer); err == nil || !errors.Is(err, ErrRefreshTransient) || doer.calls != 0 {
+			t.Fatalf("%s: a doer that may follow redirects was used: calls %d err %v", name, doer.calls, err)
+		}
 	}
 }

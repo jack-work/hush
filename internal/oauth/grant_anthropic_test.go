@@ -149,7 +149,7 @@ func TestAnthropicRefreshRotatesOneChainOncePerBurst(t *testing.T) {
 }
 
 func TestAnthropicRefreshKeepsTheOldRefreshTokenWhenNoneRotates(t *testing.T) {
-	tok, err := (anthropicGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"access-new","expires_in":3600}`}, anthropicConfig(), "refresh-seed")
+	tok, err := (anthropicGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"access-new","expires_in":3600}`}.client(), anthropicConfig(), "refresh-seed")
 	if err != nil || tok.RefreshToken != "refresh-seed" || tok.AccessToken != "access-new" {
 		t.Fatalf("got %+v %v", tok, err)
 	}
@@ -169,7 +169,7 @@ func TestAnthropicTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) {
 		{200, `TOKEN_CANARY`, false},
 		{200, `{"access_token":"TOKEN_CANARY","expires_in":0}`, false},
 	} {
-		_, err := (anthropicGrant{}).Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}, anthropicConfig(), "refresh-seed")
+		_, err := (anthropicGrant{}).Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), anthropicConfig(), "refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("%d: unsafe or missing error %v", tc.status, err)
 		}

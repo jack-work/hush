@@ -29,6 +29,8 @@ type drainDoer struct {
 	failed    bool
 }
 
+func (d *drainDoer) RoundTrip(r *http.Request) (*http.Response, error) { return d.Do(r) }
+
 func (d *drainDoer) Do(r *http.Request) (*http.Response, error) {
 	d.posts.Add(1)
 	close(d.entered)
@@ -437,7 +439,7 @@ func TestMismatchedAccountRotationIsNotAClaimedCleanDrain(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := `{"access_token":"` + chatGPTJWT("other_account") + `","refresh_token":"FAKE_OTHER_ACCOUNT","expires_in":3600}`
-	m.httpClient = fakeDoer{status: 200, body: raw}
+	m.httpClient = fakeDoer{status: 200, body: raw}.client()
 	if _, err := m.Refresh(cfg.Name); err == nil {
 		t.Fatal("mismatched successor accepted")
 	}
@@ -536,7 +538,7 @@ func TestStopDrainsActiveChatGPTLoginCompletion(t *testing.T) {
 				body:      `{"access_token":"` + newAccess + `","refresh_token":"R2","expires_in":3600}`,
 				failed:    mode == "transport",
 			}
-			m.httpClient = d
+			m.httpClient = &http.Client{Transport: d}
 			completed := make(chan error, 1)
 			go func() {
 				completed <- m.CompleteChatGPTLogin(context.Background(), cfg, "auth-code", "pkce-verifier")

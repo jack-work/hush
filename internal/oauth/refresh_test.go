@@ -21,10 +21,15 @@ type fakeDoer struct {
 
 func (f fakeDoer) Do(*http.Request) (*http.Response, error) {
 	return &http.Response{
+		Header:     http.Header{},
 		StatusCode: f.status,
 		Body:       io.NopCloser(strings.NewReader(f.body)),
 	}, nil
 }
+
+func (f fakeDoer) RoundTrip(r *http.Request) (*http.Response, error) { return f.Do(r) }
+
+func (f fakeDoer) client() *http.Client { return &http.Client{Transport: f} }
 
 func newTestKey(t *testing.T) *age.X25519Identity {
 	t.Helper()

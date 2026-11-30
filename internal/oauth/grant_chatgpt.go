@@ -85,12 +85,11 @@ func chatGPTTokenRequest(ctx context.Context, doer httpDoer, form url.Values, pr
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	if client, ok := doer.(*http.Client); ok {
-		copy := *client
-		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		doer = &copy
+	client, ok := refusingRedirects(doer)
+	if !ok {
+		return Tokens{}, fmt.Errorf("%w: no client that refuses redirects for the ChatGPT token request", ErrRefreshTransient)
 	}
-	resp, err := doer.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return Tokens{}, fmt.Errorf("%w: ChatGPT token service unreachable", ErrRefreshTransient)
 	}

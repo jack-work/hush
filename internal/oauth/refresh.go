@@ -89,9 +89,19 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 			m.finish(op, st, disk.access, nil)
 			return disk.access, nil
 		}
-		err := reloginError(st.cfg, cur.relogin)
-		m.finish(op, st, "", err)
-		return "", err
+		next, dropped, derr := m.dropTransientLatch(st.cfg, *cur)
+		if derr != nil {
+			err := fmt.Errorf("%w: %v", ErrRefreshTransient, derr)
+			m.finish(op, st, "", err)
+			return "", err
+		}
+		if !dropped {
+			err := reloginError(st.cfg, cur.relogin)
+			m.finish(op, st, "", err)
+			return "", err
+		}
+		st.tokens.Store(&next)
+		cur = &next
 	}
 
 	tok, err := m.mint(st, currentRefresh(cur))

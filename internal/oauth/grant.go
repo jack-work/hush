@@ -91,7 +91,19 @@ func classifyRefusal(status int, header http.Header, body []byte) error {
 }
 
 func refusalTransient(status int, code string) bool {
-	return status == http.StatusTooManyRequests || status >= 500 || isBackOffCode(code)
+	return refusalClass(status, code) != ""
+}
+
+func refusalClass(status int, code string) string {
+	switch {
+	case status == http.StatusTooManyRequests:
+		return "429"
+	case status >= 500:
+		return "5xx"
+	case isBackOffCode(code):
+		return code
+	}
+	return ""
 }
 
 func isBackOffCode(code string) bool {

@@ -286,6 +286,9 @@ func (m *Manager) Start() error {
 			m.logger.Printf("oauth: load %s: %v", e.Name(), err)
 			continue
 		}
+		if next, dropped := m.loadWithoutTransientLatch(cfg, tok); dropped {
+			tok, scrubbed = next, false
+		}
 		if scrubbed {
 			if err := m.saveFile(cfg, tok); err != nil {
 				m.logger.Printf("oauth: %s: rewrite scrubbed relogin mark: %v", cfg.Name, err)

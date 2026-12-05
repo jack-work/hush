@@ -114,6 +114,15 @@ func runCredServe(cmd *cobra.Command, _ []string) (result error) {
 	logger := log.New(os.Stderr, "", 0)
 	mgr := oauth.NewManager(stateDir, ids, conf.RecipientKey(), logger)
 	mgr.SetHTTPClient(credserve.FencedClient(conf.EgressHosts(), nil))
+	for name, in := range conf.Instances {
+		if in.ClientSecretFile == "" {
+			continue
+		}
+		if _, err := oauth.ReadClientSecret(in.ClientSecretFile); err != nil {
+			return fmt.Errorf("cred: instance %s: %w", name, err)
+		}
+		mgr.SetClientSecretFile(name, in.ClientSecretFile)
+	}
 	defer func() {
 		if err := mgr.Stop(); err != nil {
 			result = err

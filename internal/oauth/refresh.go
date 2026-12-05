@@ -214,7 +214,7 @@ func (m *Manager) mint(st *configState, durable string) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, err
 	}
-	return g.Mint(m.ctx, client, st.cfg, durable)
+	return g.Mint(m.ctx, client, m.withClientSecretFile(st.cfg), durable)
 }
 
 const reloginReasonMax = 300

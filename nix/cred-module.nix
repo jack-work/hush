@@ -57,6 +57,16 @@ let
         '';
       };
       timeout = mkOption { type = types.nullOr types.str; default = null; description = "kind = \"exec\" only (default 30s)."; };
+      clientSecretFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "/run/secrets/hush-gemini-client-secret";
+        description = ''
+          kind = "antigravity" only: host path of the OAuth client secret (one line, at most 1 KiB), handed to the unit
+          alone by LoadCredential as <instance>-client-secret. Sent on the code exchange and on every refresh. null: no
+          secret is sent.
+        '';
+      };
     };
   };
 
@@ -214,7 +224,8 @@ let
     } // lib.optionalAttrs p.login { login = true; } // lib.optionalAttrs p.refresh { refresh = true; }
       // lib.optionalAttrs (p.refreshCredentials != [ ]) { refresh_credentials = p.refreshCredentials; };
 
-    instanceToml = i: lib.filterAttrs (_: v: v != null && v != "" && v != false) {
+    secretCredential = name: "${name}-client-secret";
+    instanceToml = name: i: lib.filterAttrs (_: v: v != null && v != "" && v != false) {
       kind = i.kind;
       client_id = i.clientId;
       token_url = i.tokenUrl;
@@ -226,11 +237,12 @@ let
       audit = i.audit;
       command = if i.command == [ ] then null else i.command;
       timeout = i.timeout;
+      client_secret_file = if i.clientSecretFile == null then null else "/run/credentials/${L.service}.service/${secretCredential name}";
     };
 
     configFile = (pkgs.formats.toml { }).generate "${L.service}.toml" ({
       recipient = cfg.recipient;
-      instances = lib.mapAttrs (_: instanceToml) cfg.instances;
+      instances = lib.mapAttrs instanceToml cfg.instances;
     } // lib.optionalAttrs (owner != null) {
       allow_user = owner.user;
     } // lib.optionalAttrs (principals != { }) {
@@ -426,7 +438,9 @@ let
         Group = L.user;
         StateDirectory = lib.removePrefix "/var/lib/" L.stateDir;
         StateDirectoryMode = "0700";
-        LoadCredential = [ "identity:${cfg.identityFile}" ];
+        LoadCredential = [ "identity:${cfg.identityFile}" ]
+          ++ lib.mapAttrsToList (name: i: "${secretCredential name}:${i.clientSecretFile}")
+            (lib.filterAttrs (_: i: i.clientSecretFile != null) cfg.instances);
         Restart = "on-failure";
         RestartSec = 5;
         UMask = "0077";

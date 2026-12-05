@@ -54,10 +54,10 @@ func (m *Manager) CompleteAnthropicLogin(ctx context.Context, cfg Config, code, 
 	})
 }
 
-func (m *Manager) CompleteAntigravityLogin(ctx context.Context, cfg Config, code, verifier string) error {
+func (m *Manager) CompleteAntigravityLogin(ctx context.Context, cfg Config, code, verifier, redirectURI string) error {
 	pinned := cfg.Grant == GrantAntigravity && AntigravityPinned(cfg)
 	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		return ExchangeAntigravityCode(ctx, client, code, verifier)
+		return ExchangeAntigravityCode(ctx, client, code, verifier, redirectURI, m.withClientSecretFile(cfg).ClientSecretFile)
 	})
 }
 

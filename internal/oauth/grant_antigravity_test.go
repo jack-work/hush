@@ -163,7 +163,7 @@ func TestAntigravityCodeExchangeIsTheFormGoogleDocumentsAndNeedsARefreshToken(t 
 		}
 		fmt.Fprint(w, `{"access_token":"ya29.first","refresh_token":"1//first","expires_in":3599,"id_token":"ID_TOKEN_CANARY"}`)
 	})
-	tok, err := ExchangeAntigravityCode(context.Background(), client, "the-code", "the-verifier")
+	tok, err := ExchangeAntigravityCode(context.Background(), client, "the-code", "the-verifier", AntigravityRedirectURI, "")
 	if err != nil || tok.AccessToken != "ya29.first" || tok.RefreshToken != "1//first" {
 		t.Fatalf("got %+v %v", tok, err)
 	}
@@ -171,7 +171,7 @@ func TestAntigravityCodeExchangeIsTheFormGoogleDocumentsAndNeedsARefreshToken(t 
 	if form.Encode() != want.Encode() {
 		t.Fatalf("exchange form %v", form)
 	}
-	if _, err := ExchangeAntigravityCode(context.Background(), client, "no-refresh", "v"); err == nil || !errors.Is(err, ErrRefreshPermanent) {
+	if _, err := ExchangeAntigravityCode(context.Background(), client, "no-refresh", "v", AntigravityRedirectURI, ""); err == nil || !errors.Is(err, ErrRefreshPermanent) {
 		t.Fatalf("an exchange without a refresh token was accepted: %v", err)
 	}
 }

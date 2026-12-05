@@ -38,6 +38,8 @@ type Config struct {
 	// refresh_token, so every file written by an older hush loads and
 	// behaves exactly as it did.
 	Grant string
+
+	ClientSecretFile string
 }
 
 // Tokens are the credential values a grant returns.
@@ -191,10 +193,11 @@ type Manager struct {
 	recipient      age.Recipient
 	logger         *log.Logger
 
-	mu      sync.RWMutex
-	configs map[string]*configState
-	loginMu sync.Mutex
-	logins  map[string]bool
+	mu                sync.RWMutex
+	configs           map[string]*configState
+	clientSecretFiles map[string]string
+	loginMu           sync.Mutex
+	logins            map[string]bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -232,6 +235,24 @@ func NewManager(stateDir string, identities []age.Identity, recipient age.Recipi
 		renameFile:    os.Rename,
 		syncDirectory: (*os.File).Sync,
 	}
+}
+
+func (m *Manager) SetClientSecretFile(name, path string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.clientSecretFiles == nil {
+		m.clientSecretFiles = map[string]string{}
+	}
+	m.clientSecretFiles[name] = path
+}
+
+func (m *Manager) withClientSecretFile(cfg Config) Config {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if path := m.clientSecretFiles[cfg.Name]; path != "" {
+		cfg.ClientSecretFile = path
+	}
+	return cfg
 }
 
 // Start loads any persisted configs and launches their proactive refresh

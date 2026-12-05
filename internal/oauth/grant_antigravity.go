@@ -57,18 +57,43 @@ func (antigravityGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, dur
 		return Tokens{}, fmt.Errorf("%w: invalid Antigravity credential configuration", ErrRefreshPermanent)
 	}
 	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {AntigravityClientID}, "refresh_token": {durable}}
+	if err := withClientSecret(form, cfg.ClientSecretFile); err != nil {
+		return Tokens{}, err
+	}
 	return antigravityTokenRequest(ctx, doer, form, durable)
 }
 
-func ExchangeAntigravityCode(ctx context.Context, doer httpDoer, code, verifier string) (Tokens, error) {
+func AntigravityRedirect(port int) string {
+	if port == 0 {
+		return AntigravityRedirectURI
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/oauth2callback", port)
+}
+
+func ExchangeAntigravityCode(ctx context.Context, doer httpDoer, code, verifier, redirectURI, clientSecretFile string) (Tokens, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {AntigravityClientID},
 		"code":          {code},
 		"code_verifier": {verifier},
-		"redirect_uri":  {AntigravityRedirectURI},
+		"redirect_uri":  {redirectURI},
+	}
+	if err := withClientSecret(form, clientSecretFile); err != nil {
+		return Tokens{}, err
 	}
 	return antigravityTokenRequest(ctx, doer, form, "")
+}
+
+func withClientSecret(form url.Values, path string) error {
+	if path == "" {
+		return nil
+	}
+	secret, err := ReadClientSecret(path)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrRefreshTransient, err)
+	}
+	form.Set("client_secret", secret)
+	return nil
 }
 
 func antigravityTokenRequest(ctx context.Context, doer httpDoer, form url.Values, previous string) (Tokens, error) {

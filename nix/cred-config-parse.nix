@@ -35,6 +35,7 @@ let
     default = rendered { };
     narrowed = rendered { dropRefresh = [ "anthropic-work" ]; };
     no-refresh = rendered { dropRefresh = [ ]; };
+    client-secret = rendered { instances = instances // { gemini = { kind = "antigravity"; clientSecretFile = "/run/secrets/hush-gemini-client-secret"; }; }; };
   };
 
   refused = pkgs.writeText "refused.toml" ''
@@ -63,6 +64,11 @@ pkgs.runCommand "hush-cred-config-parse" { nativeBuildInputs = [ hush ]; } ''
     echo "case ${n}"
     loads ${c}
   '') cases)}
+  grep -qx 'client_secret_file = "/run/credentials/hush.service/gemini-client-secret"' ${cases.client-secret}
+  if grep -q client_secret ${cases.default}; then
+    echo "an instance with no clientSecretFile rendered one" >&2
+    exit 1
+  fi
   if loads ${refused} 2>/dev/null; then
     echo "a refresh principal granting no instance loaded: the parse check cannot fail" >&2
     exit 1

@@ -18,11 +18,11 @@ import (
 )
 
 type remoteLogin struct {
-	handle, verifier, state string
-	expires                 time.Time
-	completing              bool
-	timer                   *time.Timer
-	device                  *oauth.DeviceAuth
+	handle, verifier, state, redirect string
+	expires                           time.Time
+	completing                        bool
+	timer                             *time.Timer
+	device                            *oauth.DeviceAuth
 }
 
 func controlBody(r *http.Request, target any, empty bool) bool {
@@ -74,14 +74,20 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if action == "start" {
-		if !controlBody(r, &struct{}{}, true) {
+		var body map[string]json.RawMessage
+		if !controlBody(r, &body, true) {
 			writeError(w, 400, "invalid_request", "invalid request")
+			return true
+		}
+		port, code, reason := loginRedirectPort(body, in.Kind)
+		if code != "" {
+			writeError(w, 400, code, reason)
 			return true
 		}
 		if in.Kind == KindCopilot {
 			s.startDeviceLogin(w, r, name, in)
 		} else {
-			s.startLogin(w, name, in)
+			s.startLogin(w, name, in, port)
 		}
 	} else {
 		var body struct {
@@ -105,7 +111,25 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance) {
+func loginRedirectPort(body map[string]json.RawMessage, kind string) (int, string, string) {
+	raw, given := body["redirect_port"]
+	if len(body) > 1 || len(body) == 1 && !given {
+		return 0, "redirect_fixed", "only redirect_port may be given: the redirect's host and path are fixed"
+	}
+	if !given {
+		return 0, "", ""
+	}
+	if kind != KindAntigravity {
+		return 0, "redirect_unsupported", "this credential's provider pins its redirect"
+	}
+	var port int
+	if bytes.ContainsAny(raw, ".eE") || json.Unmarshal(raw, &port) != nil || port < 1024 || port > 65535 {
+		return 0, "invalid_redirect_port", "redirect_port must be an integer from 1024 to 65535"
+	}
+	return port, "", ""
+}
+
+func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance, port int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pending[name] != nil {
@@ -147,7 +171,7 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance) {
 		writeError(w, 503, "login_failed", "login failed")
 		return
 	}
-	pending := &remoteLogin{handle: handle, verifier: pkce.Verifier, state: state, expires: s.Now().Add(5 * time.Minute)}
+	pending := &remoteLogin{handle: handle, verifier: pkce.Verifier, state: state, redirect: oauth.AntigravityRedirect(port), expires: s.Now().Add(5 * time.Minute)}
 	if s.pending == nil {
 		s.pending = map[string]*remoteLogin{}
 	}
@@ -166,7 +190,7 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance) {
 		q := url.Values{"client_id": {oauth.ChatGPTClientID}, "redirect_uri": {oauth.ChatGPTRedirectURI}, "response_type": {"code"}, "scope": {oauth.ChatGPTScopes}, "code_challenge": {pkce.Challenge}, "code_challenge_method": {"S256"}, "state": {state}, "id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}, "originator": {"codex_cli_rs"}, "prompt": {"login"}}
 		authorize = oauth.ChatGPTAuthorizeURL + "?" + q.Encode()
 	case KindAntigravity:
-		authorize = antigravityAuthorizeURL(pkce, state)
+		authorize = antigravityAuthorizeURL(pkce, state, pending.redirect)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"status": "started", "authorize_url": authorize, "handle": handle})
@@ -192,7 +216,7 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 		}
 	case KindAntigravity:
 		var ok bool
-		if code, ok = antigravityCallbackCode(code, pending.state); !ok {
+		if code, ok = antigravityCallbackCode(code, pending.state, pending.redirect); !ok {
 			s.mu.Unlock()
 			writeError(w, 400, "invalid_login", "login refused")
 			return
@@ -215,7 +239,7 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 	case KindAnthropic:
 		err = s.mgr.CompleteAnthropicLogin(ctx, in.OAuthConfig(name), code, state, pending.verifier)
 	case KindAntigravity:
-		err = s.mgr.CompleteAntigravityLogin(ctx, in.OAuthConfig(name), code, pending.verifier)
+		err = s.mgr.CompleteAntigravityLogin(ctx, in.OAuthConfig(name), code, pending.verifier, pending.redirect)
 	default:
 		err = s.mgr.CompleteChatGPTLogin(ctx, in.OAuthConfig(name), code, pending.verifier)
 	}

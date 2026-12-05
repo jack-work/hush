@@ -28,14 +28,15 @@ const (
 )
 
 type Instance struct {
-	Kind           string `toml:"kind"`
-	AuthorizeURL   string `toml:"authorize_url"`
-	TokenURL       string `toml:"token_url"`
-	RedirectURI    string `toml:"redirect_uri"`
-	ClientID       string `toml:"client_id"`
-	Scopes         string `toml:"scopes"`
-	DeviceURL      string `toml:"device_url"`
-	GitHubTokenURL string `toml:"github_token_url"`
+	Kind             string `toml:"kind"`
+	AuthorizeURL     string `toml:"authorize_url"`
+	TokenURL         string `toml:"token_url"`
+	RedirectURI      string `toml:"redirect_uri"`
+	ClientID         string `toml:"client_id"`
+	Scopes           string `toml:"scopes"`
+	DeviceURL        string `toml:"device_url"`
+	GitHubTokenURL   string `toml:"github_token_url"`
+	ClientSecretFile string `toml:"client_secret_file"`
 	// Audit logs one line per GET /cred/<name> for this instance, served or
 	// refused: the credential, the principal, the peer uid and the status.
 	// Never the token.
@@ -197,6 +198,9 @@ func (in Instance) validate(name string) error {
 	if len(in.Command) > 0 || in.Timeout != "" {
 		return fail("command and timeout belong to kind %q", KindExec)
 	}
+	if in.ClientSecretFile != "" && (in.Kind != KindAntigravity || !filepath.IsAbs(in.ClientSecretFile)) {
+		return fail("client_secret_file belongs to kind %q and must be an absolute path", KindAntigravity)
+	}
 	if in.Kind == KindChatGPT {
 		if in.AuthorizeURL != oauth.ChatGPTAuthorizeURL || in.TokenURL != oauth.ChatGPTTokenURL || in.ClientID != oauth.ChatGPTClientID || in.RedirectURI != oauth.ChatGPTRedirectURI || in.Scopes != oauth.ChatGPTScopes || in.DeviceURL != "" || in.GitHubTokenURL != "" {
 			return fail("ChatGPT endpoints, client and callback are pinned")
@@ -283,6 +287,7 @@ func (in Instance) OAuthConfig(name string) oauth.Config {
 		c.AuthorizeURL = in.AuthorizeURL
 		c.RedirectURI = in.RedirectURI
 		c.Grant = oauth.GrantAntigravity
+		c.ClientSecretFile = in.ClientSecretFile
 	}
 	return c
 }

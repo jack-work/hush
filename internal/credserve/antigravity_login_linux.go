@@ -11,10 +11,10 @@ import (
 	"github.com/jack-work/hush/internal/oauth"
 )
 
-func antigravityAuthorizeURL(pkce oauth.PKCE, state string) string {
+func antigravityAuthorizeURL(pkce oauth.PKCE, state, redirect string) string {
 	q := url.Values{
 		"client_id":             {oauth.AntigravityClientID},
-		"redirect_uri":          {oauth.AntigravityRedirectURI},
+		"redirect_uri":          {redirect},
 		"response_type":         {"code"},
 		"scope":                 {oauth.AntigravityScopes},
 		"code_challenge":        {pkce.Challenge},
@@ -26,7 +26,7 @@ func antigravityAuthorizeURL(pkce oauth.PKCE, state string) string {
 	return oauth.AntigravityAuthorizeURL + "?" + q.Encode()
 }
 
-func antigravityCallbackCode(pasted, state string) (string, bool) {
+func antigravityCallbackCode(pasted, state, redirect string) (string, bool) {
 	pasted = strings.TrimSpace(pasted)
 	if len(pasted) == 0 || len(pasted) > 4096 || strings.ContainsAny(pasted, " \t\r\n\x00") {
 		return "", false
@@ -35,7 +35,7 @@ func antigravityCallbackCode(pasted, state string) (string, bool) {
 	if err != nil || u.User != nil || u.Fragment != "" || u.RawFragment != "" || u.Opaque != "" {
 		return "", false
 	}
-	if u.Scheme+"://"+u.Host+u.Path != oauth.AntigravityRedirectURI {
+	if u.Scheme+"://"+u.Host+u.Path != redirect {
 		return "", false
 	}
 	q, err := url.ParseQuery(u.RawQuery)
@@ -66,14 +66,14 @@ func (l *Login) antigravityLogin(ctx context.Context, in Instance) (oauth.Tokens
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	fmt.Fprintf(l.Out, "Open this URL and sign in. The browser ends on a page that does not load; paste that page's address:\n\n  %s\n\n", antigravityAuthorizeURL(pkce, state))
+	fmt.Fprintf(l.Out, "Open this URL and sign in. The browser ends on a page that does not load; paste that page's address:\n\n  %s\n\n", antigravityAuthorizeURL(pkce, state, oauth.AntigravityRedirectURI))
 	raw, err := l.ReadCode("address: ")
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	code, ok := antigravityCallbackCode(raw, state)
+	code, ok := antigravityCallbackCode(raw, state, oauth.AntigravityRedirectURI)
 	if !ok {
 		return oauth.Tokens{}, errors.New("expected this login's " + oauth.AntigravityRedirectURI + " address with its state and code")
 	}
-	return oauth.ExchangeAntigravityCode(ctx, l.Client, code, pkce.Verifier)
+	return oauth.ExchangeAntigravityCode(ctx, l.Client, code, pkce.Verifier, oauth.AntigravityRedirectURI, in.ClientSecretFile)
 }

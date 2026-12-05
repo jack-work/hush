@@ -165,6 +165,8 @@ func TestAnthropicTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) {
 		{401, `<html>TOKEN_CANARY</html>`, true},
 		{429, `{"error":"rate_limit_error","error_description":"TOKEN_CANARY"}`, false},
 		{503, `TOKEN_CANARY`, false},
+		{400, `{"error":"temporarily_unavailable","error_description":"TOKEN_CANARY"}`, false},
+		{400, `{"error":"slow_down"}`, false},
 		{200, `{"access_token":"","refresh_token":"TOKEN_CANARY"}`, true},
 		{200, `TOKEN_CANARY`, false},
 		{200, `{"access_token":"TOKEN_CANARY","expires_in":0}`, false},

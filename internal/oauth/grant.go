@@ -2,9 +2,13 @@ package oauth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // A GRANT is how one credential kind mints a fresh access token from the
@@ -75,18 +79,58 @@ func grantFor(cfg Config) (Grant, error) {
 	return g, nil
 }
 
-// httpStatusClass is the default reading of a response code: 5xx and
-// transport failures are worth retrying, 4xx means the credential itself was
-// rejected. Grants whose provider disagrees (Copilot answers a burst with
-// 403) override it.
-func httpStatusClass(status int) error {
-	if status >= 500 {
-		return ErrRefreshTransient
+func classifyRefusal(status int, header http.Header, body []byte) error {
+	if status == http.StatusOK {
+		return nil
 	}
-	if status != http.StatusOK {
-		return ErrRefreshPermanent
+	if status == http.StatusTooManyRequests || status >= 500 || isBackOffCode(endpointErrorCode(body)) {
+		return transientRefusal(header)
 	}
-	return nil
+	return ErrRefreshPermanent
+}
+
+func isBackOffCode(code string) bool {
+	return code == "temporarily_unavailable" || code == "slow_down"
+}
+
+func transientRefusal(header http.Header) error {
+	return &refusal{class: ErrRefreshTransient, wait: retryAfter(header, time.Now())}
+}
+
+type refusal struct {
+	class error
+	wait  time.Duration
+}
+
+func (r *refusal) Error() string { return r.class.Error() }
+func (r *refusal) Unwrap() error { return r.class }
+
+func retryAfterOf(err error) time.Duration {
+	var r *refusal
+	if errors.As(err, &r) {
+		return r.wait
+	}
+	return 0
+}
+
+func retryAfter(header http.Header, now time.Time) time.Duration {
+	v := strings.TrimSpace(header.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		if secs <= 0 {
+			return 0
+		}
+		if secs >= int64(retryAfterCeiling/time.Second) {
+			return retryAfterCeiling
+		}
+		return time.Duration(secs) * time.Second
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return min(max(at.Sub(now), 0), retryAfterCeiling)
+	}
+	return 0
 }
 
 // MintsOnRegister reports whether a named grant can mint its first access

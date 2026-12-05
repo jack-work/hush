@@ -84,7 +84,7 @@ func (copilotGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
-	if class := copilotStatusClass(resp.StatusCode); class != nil {
+	if class := copilotClass(resp.StatusCode, resp.Header); class != nil {
 		return Tokens{}, fmt.Errorf("%w: copilot token exchange %d: %s",
 			class, resp.StatusCode, EndpointDetail(body, durable))
 	}
@@ -121,7 +121,7 @@ func (copilotGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable
 	return tok, nil
 }
 
-// copilotStatusClass overrides the default 4xx-is-permanent reading.
+// copilotClass overrides the default 4xx-is-permanent reading.
 //
 // This is the whole reason the classification is per-grant. GitHub answers a
 // BURST on the exchange endpoint with 403 and an HTML error page - the
@@ -129,13 +129,13 @@ func (copilotGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable
 // revocation. Read as permanent it stops the proactive loop forever and
 // every consumer is told its credential is gone. Only 401 means the GitHub
 // token itself is no longer good.
-func copilotStatusClass(status int) error {
+func copilotClass(status int, header http.Header) error {
 	switch {
 	case status == http.StatusOK:
 		return nil
 	case status == http.StatusUnauthorized:
 		return ErrRefreshPermanent
 	default:
-		return ErrRefreshTransient
+		return transientRefusal(header)
 	}
 }

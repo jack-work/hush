@@ -134,8 +134,8 @@ func copilotClass(status int, header http.Header) error {
 	case status == http.StatusOK:
 		return nil
 	case status == http.StatusUnauthorized:
-		return ErrRefreshPermanent
+		return &refusal{class: ErrRefreshPermanent, status: status}
 	default:
-		return transientRefusal(header)
+		return &refusal{class: ErrRefreshTransient, status: status, wait: retryAfter(header, time.Now())}
 	}
 }

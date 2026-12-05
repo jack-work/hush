@@ -83,27 +83,38 @@ func classifyRefusal(status int, header http.Header, body []byte) error {
 	if status == http.StatusOK {
 		return nil
 	}
-	if status == http.StatusTooManyRequests || status >= 500 || isBackOffCode(endpointErrorCode(body)) {
-		return transientRefusal(header)
+	code := endpointErrorCode(body)
+	if refusalTransient(status, code) {
+		return &refusal{class: ErrRefreshTransient, status: status, code: code, wait: retryAfter(header, time.Now())}
 	}
-	return ErrRefreshPermanent
+	return &refusal{class: ErrRefreshPermanent, status: status, code: code}
+}
+
+func refusalTransient(status int, code string) bool {
+	return status == http.StatusTooManyRequests || status >= 500 || isBackOffCode(code)
 }
 
 func isBackOffCode(code string) bool {
 	return code == "temporarily_unavailable" || code == "slow_down"
 }
 
-func transientRefusal(header http.Header) error {
-	return &refusal{class: ErrRefreshTransient, wait: retryAfter(header, time.Now())}
-}
-
 type refusal struct {
-	class error
-	wait  time.Duration
+	class  error
+	status int
+	code   string
+	wait   time.Duration
 }
 
 func (r *refusal) Error() string { return r.class.Error() }
 func (r *refusal) Unwrap() error { return r.class }
+
+func refusalOf(err error) (status int, code string) {
+	var r *refusal
+	if errors.As(err, &r) {
+		return r.status, r.code
+	}
+	return 0, ""
+}
 
 func retryAfterOf(err error) time.Duration {
 	var r *refusal

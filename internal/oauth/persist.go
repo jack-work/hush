@@ -35,8 +35,10 @@ type tomlForm struct {
 	// Metadata is minted with the access token and is NOT secret (an API
 	// host, say). Plaintext so it can be read without unlocking, and
 	// rewritten on every mint so it can never outlive its token.
-	Metadata map[string]string `toml:"metadata,omitempty"`
-	Relogin  string            `toml:"relogin_required,omitempty"`
+	Metadata      map[string]string `toml:"metadata,omitempty"`
+	Relogin       string            `toml:"relogin_required,omitempty"`
+	ReloginStatus *int              `toml:"relogin_status,omitempty"`
+	ReloginCode   string            `toml:"relogin_code,omitempty"`
 }
 
 func (m *Manager) oauthDir() string {
@@ -99,6 +101,12 @@ func (m *Manager) loadFile(path string) (Config, plaintextTokens, bool, error) {
 		expiresAt:   time.UnixMilli(raw.ExpiresAt),
 		relogin:     scrubReason(raw.Relogin, access, refresh, prevRefresh),
 	}
+	if tok.relogin != "" {
+		if raw.ReloginStatus != nil {
+			tok.reloginStatus = storedStatus(*raw.ReloginStatus)
+		}
+		tok.reloginCode = storedCode(raw.ReloginCode, access, refresh, prevRefresh)
+	}
 	if raw.IssuedAt != 0 {
 		tok.issuedAt = time.UnixMilli(raw.IssuedAt)
 	}
@@ -143,6 +151,12 @@ func (m *Manager) saveFile(cfg Config, tok plaintextTokens) (err error) {
 		ExpiresAt:        tok.expiresAt.UnixMilli(),
 		Relogin:          tok.relogin,
 	}
+	if tok.relogin != "" {
+		if tok.reloginStatus != 0 {
+			form.ReloginStatus = &tok.reloginStatus
+		}
+		form.ReloginCode = tok.reloginCode
+	}
 	if !tok.issuedAt.IsZero() {
 		form.IssuedAt = tok.issuedAt.UnixMilli()
 	}
@@ -185,4 +199,18 @@ func (m *Manager) saveFile(cfg Config, tok plaintextTokens) (err error) {
 	}
 	defer d.Close()
 	return m.syncDirectory(d)
+}
+
+func storedStatus(status int) int {
+	if status < 100 || status > 599 {
+		return 0
+	}
+	return status
+}
+
+func storedCode(code string, secrets ...string) string {
+	if code == "" || redact(code, secrets...) != code || !errorCodeRE.MatchString(code) {
+		return ""
+	}
+	return code
 }

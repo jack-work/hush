@@ -109,7 +109,9 @@ type plaintextTokens struct {
 	issuedAt  time.Time
 	expiresAt time.Time
 
-	relogin string
+	relogin       string
+	reloginStatus int
+	reloginCode   string
 }
 
 // newTokenState builds the cached state for a freshly minted token pair.

@@ -235,6 +235,9 @@ func (m *Manager) latchRelogin(st *configState, cur *plaintextTokens, cause erro
 	}
 	next := *cur
 	next.relogin = reason
+	status, code := refusalOf(cause)
+	next.reloginStatus = storedStatus(status)
+	next.reloginCode = storedCode(code, tokenSecrets(cur)...)
 	if err := m.saveFile(st.cfg, next); err != nil {
 		return ErrDrainUncertain
 	}

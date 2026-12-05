@@ -143,7 +143,8 @@ func antigravityTokenRequest(ctx context.Context, doer httpDoer, form url.Values
 }
 
 func googleRefusal(status int, header http.Header, raw []byte) error {
-	if class := classifyRefusal(status, header, raw); errors.Is(class, ErrRefreshTransient) {
+	class := classifyRefusal(status, header, raw)
+	if errors.Is(class, ErrRefreshTransient) {
 		return fmt.Errorf("%w: Google token service busy (HTTP %d)", class, status)
 	}
 	var e struct {
@@ -152,10 +153,10 @@ func googleRefusal(status int, header http.Header, raw []byte) error {
 	}
 	_ = json.Unmarshal(raw, &e)
 	if (e.Error == "invalid_client" || e.Error == "invalid_request") && strings.Contains(strings.ToLower(e.Description), "client_secret") {
-		return fmt.Errorf("%w: %w (HTTP %d)", ErrRefreshPermanent, ErrClientSecretRequired, status)
+		return fmt.Errorf("%w: %w (HTTP %d)", class, ErrClientSecretRequired, status)
 	}
 	if googleErrorCodes[e.Error] {
-		return fmt.Errorf("%w: Google token request refused (HTTP %d, %s)", ErrRefreshPermanent, status, e.Error)
+		return fmt.Errorf("%w: Google token request refused (HTTP %d, %s)", class, status, e.Error)
 	}
-	return fmt.Errorf("%w: Google token request refused (HTTP %d)", ErrRefreshPermanent, status)
+	return fmt.Errorf("%w: Google token request refused (HTTP %d)", class, status)
 }

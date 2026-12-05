@@ -99,11 +99,7 @@ func chatGPTTokenRequest(ctx context.Context, doer httpDoer, form url.Values, pr
 		return Tokens{}, fmt.Errorf("%w: invalid ChatGPT token response", ErrRefreshTransient)
 	}
 	if resp.StatusCode != http.StatusOK {
-		class := ErrRefreshPermanent
-		if resp.StatusCode == 429 || resp.StatusCode >= 500 {
-			class = ErrRefreshTransient
-		}
-		return Tokens{}, fmt.Errorf("%w: ChatGPT token request refused (HTTP %d)", class, resp.StatusCode)
+		return Tokens{}, fmt.Errorf("%w: ChatGPT token request refused (HTTP %d)", classifyRefusal(resp.StatusCode, resp.Header, raw), resp.StatusCode)
 	}
 	var doc struct {
 		Access    string `json:"access_token"`

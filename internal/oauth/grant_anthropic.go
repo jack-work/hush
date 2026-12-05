@@ -80,11 +80,7 @@ func anthropicTokenRequest(ctx context.Context, doer httpDoer, contentType strin
 		return Tokens{}, fmt.Errorf("%w: invalid Anthropic token response", ErrRefreshTransient)
 	}
 	if resp.StatusCode != http.StatusOK {
-		class := ErrRefreshPermanent
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			class = ErrRefreshTransient
-		}
-		return Tokens{}, fmt.Errorf("%w: Anthropic token request refused (HTTP %d)", class, resp.StatusCode)
+		return Tokens{}, fmt.Errorf("%w: Anthropic token request refused (HTTP %d)", classifyRefusal(resp.StatusCode, resp.Header, raw), resp.StatusCode)
 	}
 	var doc struct {
 		Access    string `json:"access_token"`

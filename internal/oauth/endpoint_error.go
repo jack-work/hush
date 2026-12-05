@@ -19,6 +19,16 @@ var (
 	quotedErrorRE = regexp.MustCompile(`"error"\s*:\s*"([A-Za-z0-9_.\-]{1,64})"`)
 )
 
+func endpointErrorCode(body []byte) string {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &e) != nil || !errorCodeRE.MatchString(e.Error) {
+		return ""
+	}
+	return e.Error
+}
+
 func EndpointDetail(body []byte, secrets ...string) string {
 	var e struct {
 		Error       string `json:"error"`

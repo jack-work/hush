@@ -78,17 +78,15 @@ func (entraGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable s
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 
+	if class := classifyRefusal(resp.StatusCode, resp.Header, body); class != nil {
+		return Tokens{}, fmt.Errorf("%w: entra token endpoint %d: %s", class, resp.StatusCode, EndpointDetail(body, durable))
+	}
 	var parsed struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int    `json:"expires_in"`
-		Error        string `json:"error"`
-		Description  string `json:"error_description"`
 	}
 	_ = json.Unmarshal(body, &parsed)
-	if resp.StatusCode != http.StatusOK {
-		return Tokens{}, fmt.Errorf("%w: entra token endpoint %d: %s", entraClass(resp.StatusCode, parsed.Error), resp.StatusCode, EndpointDetail(body, durable))
-	}
 	if parsed.AccessToken == "" {
 		return Tokens{}, fmt.Errorf("%w: entra token endpoint returned no access_token", ErrRefreshPermanent)
 	}
@@ -96,13 +94,4 @@ func (entraGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable s
 		parsed.RefreshToken = durable
 	}
 	return Tokens{AccessToken: parsed.AccessToken, RefreshToken: parsed.RefreshToken, ExpiresIn: parsed.ExpiresIn}, nil
-}
-
-func entraClass(status int, code string) error {
-	switch {
-	case status >= 500, status == http.StatusTooManyRequests, code == "temporarily_unavailable":
-		return ErrRefreshTransient
-	default:
-		return ErrRefreshPermanent
-	}
 }

@@ -25,7 +25,7 @@ The generic config-driven refresh-token kind that used to be called `anthropic` 
 
 ## Custody
 
-The existing OAuth Manager remains the only refresh mechanism. It serializes refreshes, persists and syncs each rotated pair before publishing it, and encrypts both tokens at rest. The refresh is the form-encoded `refresh_token` grant; a 429 or 5xx from the token endpoint is transient, any other refusal marks the credential sign-in needed. Endpoint response text, refresh tokens and authorization codes never appear in a reply, a log or an error. Redirects are not followed.
+The existing OAuth Manager remains the only refresh mechanism. It serializes refreshes, persists and syncs each rotated pair before publishing it, and encrypts both tokens at rest. The refresh is the form-encoded `refresh_token` grant; a 429, a 5xx, or the error codes `temporarily_unavailable` and `slow_down` from the token endpoint is transient (the stored pair is kept and the next attempt waits for Retry-After, up to five minutes), any other refusal marks the credential sign-in needed. Endpoint response text, refresh tokens and authorization codes never appear in a reply, a log or an error. Redirects are not followed.
 
 A credential file written under any config other than the pinned one is not served and its refresh token is never spent: the reply is 503 `sign-in needed`, and `GET /status` reports it `stale` with the same reason.
 

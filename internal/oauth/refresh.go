@@ -172,7 +172,7 @@ func (m *Manager) finish(op *refreshOp, st *configState, result string, err erro
 	switch {
 	case err != nil && !errors.Is(err, ErrRefreshPermanent) && !errors.Is(err, ErrStopped):
 		st.backoff = nextRefreshBackoff(st.backoff)
-		st.retryAfter = m.now().Add(m.jitter(st.backoff))
+		st.retryAfter = m.now().Add(max(m.jitter(st.backoff), retryAfterOf(err)))
 		st.lastErr = err
 	case err == nil:
 		st.backoff, st.retryAfter, st.lastErr = 0, time.Time{}, nil
@@ -183,6 +183,7 @@ func (m *Manager) finish(op *refreshOp, st *configState, result string, err erro
 const (
 	refreshBackoffBase = time.Second
 	refreshBackoffMax  = 5 * time.Minute
+	retryAfterCeiling  = refreshBackoffMax
 )
 
 func nextRefreshBackoff(cur time.Duration) time.Duration {

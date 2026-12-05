@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"filippo.io/age"
 	"fmt"
 	"io"
@@ -118,6 +119,26 @@ func TestChatGPTTokenFailuresNeverEchoSecrets(t *testing.T) {
 		_, err := chatGPTGrant{}.Mint(context.Background(), fakeDoer{status: 400, body: body}.client(), chatGPTConfig(), "refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("unsafe token error %v", err)
+		}
+	}
+}
+
+func TestChatGPTRefusalsAreClassifiedByStatusAndCode(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		body      string
+		permanent bool
+	}{
+		{400, `{"error":"invalid_grant"}`, true},
+		{401, `<html>TOKEN_CANARY</html>`, true},
+		{429, `{"error":"rate_limit_exceeded"}`, false},
+		{503, `TOKEN_CANARY`, false},
+		{400, `{"error":"temporarily_unavailable"}`, false},
+		{400, `{"error":"slow_down"}`, false},
+	} {
+		_, err := chatGPTGrant{}.Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), chatGPTConfig(), "refresh-seed")
+		if err == nil || errors.Is(err, ErrRefreshPermanent) != tc.permanent || errors.Is(err, ErrRefreshTransient) == tc.permanent {
+			t.Fatalf("%d %q: err %v, permanent want %v", tc.status, tc.body, err, tc.permanent)
 		}
 	}
 }

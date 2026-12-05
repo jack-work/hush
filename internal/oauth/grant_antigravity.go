@@ -117,7 +117,7 @@ func antigravityTokenRequest(ctx context.Context, doer httpDoer, form url.Values
 		return Tokens{}, fmt.Errorf("%w: invalid Google token response", ErrRefreshTransient)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return Tokens{}, googleRefusal(resp.StatusCode, raw)
+		return Tokens{}, googleRefusal(resp.StatusCode, resp.Header, raw)
 	}
 	var doc struct {
 		Access    string `json:"access_token"`
@@ -142,9 +142,9 @@ func antigravityTokenRequest(ctx context.Context, doer httpDoer, form url.Values
 	return Tokens{AccessToken: doc.Access, RefreshToken: doc.Refresh, ExpiresIn: doc.ExpiresIn}, nil
 }
 
-func googleRefusal(status int, raw []byte) error {
-	if status == http.StatusTooManyRequests || status >= 500 {
-		return fmt.Errorf("%w: Google token service busy (HTTP %d)", ErrRefreshTransient, status)
+func googleRefusal(status int, header http.Header, raw []byte) error {
+	if class := classifyRefusal(status, header, raw); errors.Is(class, ErrRefreshTransient) {
+		return fmt.Errorf("%w: Google token service busy (HTTP %d)", class, status)
 	}
 	var e struct {
 		Error       string `json:"error"`

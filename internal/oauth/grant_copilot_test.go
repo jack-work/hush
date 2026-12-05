@@ -157,7 +157,7 @@ func TestCopilotStatusClassification(t *testing.T) {
 		{502, ErrRefreshTransient},
 	}
 	for _, c := range cases {
-		got := copilotStatusClass(c.status)
+		got := copilotClass(c.status, http.Header{})
 		if c.want == nil && got != nil {
 			t.Errorf("status %d: got %v, want nil", c.status, got)
 			continue

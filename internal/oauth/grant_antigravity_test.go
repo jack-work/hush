@@ -191,6 +191,8 @@ func TestAntigravityTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) 
 		{400, `{"error":"TOKEN_CANARY_LOOKING_CODE","error_description":"x"}`, true, false},
 		{429, `{"error":"rate_limit_exceeded","error_description":"TOKEN_CANARY"}`, false, false},
 		{503, `TOKEN_CANARY`, false, false},
+		{400, `{"error":"temporarily_unavailable","error_description":"TOKEN_CANARY"}`, false, false},
+		{400, `{"error":"slow_down"}`, false, false},
 		{200, `{"access_token":"","refresh_token":"TOKEN_CANARY"}`, true, false},
 		{200, `TOKEN_CANARY`, false, false},
 		{200, `{"access_token":"TOKEN_CANARY","expires_in":0}`, false, false},

@@ -98,7 +98,7 @@ func (clientCredentialsGrant) Mint(ctx context.Context, doer httpDoer, cfg Confi
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
-	if class := httpStatusClass(resp.StatusCode); class != nil {
+	if class := classifyRefusal(resp.StatusCode, resp.Header, body); class != nil {
 		return Tokens{}, fmt.Errorf("%w: token endpoint %d: %s",
 			class, resp.StatusCode, EndpointDetail(body, durable))
 	}

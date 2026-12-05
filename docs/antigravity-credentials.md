@@ -25,7 +25,7 @@ No client secret is held or sent. Google documents desktop clients as public cli
 
 ## Custody
 
-The OAuth Manager is the only refresher. It serializes refreshes, persists each pair before publishing it, encrypts both tokens at rest, and keeps the old refresh token when Google's answer omits one (Google normally does). A 429 or 5xx is transient; any other refusal marks the credential sign-in needed. Response text, tokens, codes and the ID token never reach a reply, a log or an error; only Google's error code (`invalid_grant` and its like) is named. Redirects are not followed. State written under any other config is not served and its refresh token is never spent.
+The OAuth Manager is the only refresher. It serializes refreshes, persists each pair before publishing it, encrypts both tokens at rest, and keeps the old refresh token when Google's answer omits one (Google normally does). A 429, a 5xx, or the error codes `temporarily_unavailable` and `slow_down` is transient (the stored pair is kept and the next attempt waits for Retry-After, up to five minutes); any other refusal marks the credential sign-in needed. Response text, tokens, codes and the ID token never reach a reply, a log or an error; only Google's error code (`invalid_grant` and its like) is named. Redirects are not followed. State written under any other config is not served and its refresh token is never spent.
 
 Google keeps up to 100 refresh tokens per account and client and drops the oldest past that, so a new sign-in here never disturbs figaro's own. Never copy figaro's chain into this service.
 

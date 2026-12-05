@@ -51,6 +51,7 @@ func (m *Manager) Adopt(name string) error {
 	if err != nil {
 		return err
 	}
+	tok, _ = m.loadWithoutTransientLatch(cfg, tok)
 	m.installState(cfg, tok)
 	return nil
 }

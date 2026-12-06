@@ -109,6 +109,10 @@ func (s *Server) servePrincipal(w http.ResponseWriter, r *http.Request, name str
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": principalOnlyCred})
 		return
 	}
+	if r.URL.RawQuery != "" {
+		refuseCredQuery(w)
+		return
+	}
 	grant, err := s.authorizeCred(p, cred)
 	if err != nil {
 		// Checked before existence, so a principal learns nothing about

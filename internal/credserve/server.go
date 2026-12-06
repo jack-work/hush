@@ -144,6 +144,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
+	if r.URL.RawQuery != "" {
+		refuseCredQuery(w)
+		return
+	}
 	if _, ok := s.cfg.Instances[name]; !ok {
 		writeError(w, http.StatusNotFound, "unknown_credential", "no such credential")
 		return
@@ -343,4 +347,8 @@ func (s *Server) writeCredentialFailure(w http.ResponseWriter, name string, err 
 	default:
 		s.writeStale(w, name)
 	}
+}
+
+func refuseCredQuery(w http.ResponseWriter) {
+	writeError(w, http.StatusBadRequest, "invalid_request", "GET /cred/<name> takes no query: a parameter this server does not apply is refused, never ignored")
 }

@@ -43,6 +43,7 @@ let
       };
       principals.gw = { users = [ "root" ]; credentials = [ "gh-admin" "gh-release" ]; };
     };
+    static = rendered { instances = instances // { fakelabs = { kind = "static"; lease = "10m"; tags = [ "fakelabs" ]; attrs = [ "fakelabs.api.key" ]; }; }; };
   };
 
   refused = pkgs.writeText "refused.toml" ''
@@ -93,6 +94,16 @@ pkgs.runCommand "hush-cred-config-parse" { nativeBuildInputs = [ hush ]; } ''
     echo "an instance with no clientSecretFile rendered one" >&2
     exit 1
   fi
+  grep -qx 'lease = "10m"' ${cases.static}
+  if grep -qE '^(tags|attrs) =' ${cases.static}; then
+    echo "a Nix-only tag or attr reached the rendered config" >&2
+    exit 1
+  fi
+  if sed -n '/^\[principals.cred\]/,/^\[/p' ${cases.static} | grep -q fakelabs; then
+    echo "the cred socket's builtin principal was granted a static instance" >&2
+    exit 1
+  fi
+  sed -n '/^\[principals.cred\]/,/^\[/p' ${cases.static} | grep -q anthropic-work
   if loads ${refused} 2>/dev/null; then
     echo "a refresh principal granting no instance loaded: the parse check cannot fail" >&2
     exit 1

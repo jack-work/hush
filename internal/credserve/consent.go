@@ -74,6 +74,9 @@ func (s *Server) authorizeCred(p PrincipalAuth, credential string) (*ConsentGran
 	if p.Credentials[credential] {
 		return nil, nil
 	}
+	if s.cfg.Instances[credential].Exclusive {
+		return nil, errNotGranted
+	}
 	if s.cfg.ConsentGrants == "" {
 		return nil, errNotGranted
 	}

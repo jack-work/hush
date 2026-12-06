@@ -132,7 +132,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveStatus(w, r)
 		return
 	}
-	if s.refreshRoute(w, r, nil) {
+	if s.refreshRoute(w, r, func(name string) bool { return !s.cfg.Instances[name].Exclusive }) {
 		return
 	}
 	name, found := strings.CutPrefix(r.URL.Path, "/cred/")
@@ -148,8 +148,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuseCredQuery(w)
 		return
 	}
-	if _, ok := s.cfg.Instances[name]; !ok {
+	in, ok := s.cfg.Instances[name]
+	if !ok {
 		writeError(w, http.StatusNotFound, "unknown_credential", "no such credential")
+		return
+	}
+	if in.Exclusive {
+		s.logger.Printf("cred: REFUSED %s on the owner socket: exclusive to the principals that name it", name)
+		writeError(w, http.StatusForbidden, "not_granted", "this credential is served only to the principals that name it")
 		return
 	}
 	s.answer(w, name)

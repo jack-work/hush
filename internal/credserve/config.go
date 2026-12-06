@@ -44,6 +44,8 @@ type Instance struct {
 	// Command and Timeout belong to kind "exec" only.
 	Command []string `toml:"command"`
 	Timeout string   `toml:"timeout"`
+
+	Exclusive bool `toml:"exclusive"`
 }
 
 type Principal struct {
@@ -135,6 +137,9 @@ func ParseConfig(data []byte) (*Config, error) {
 		if err := c.Systemd.validate(c.Instances); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.validateExclusive(); err != nil {
+		return nil, err
 	}
 	return &c, nil
 }

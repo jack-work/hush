@@ -41,7 +41,7 @@ type Server struct {
 	principals  map[string]PrincipalAuth
 	noLegacy    bool
 	pending     map[string]*remoteLogin
-	exec        execState
+	minted      mintedState
 	staleAt     map[string]time.Time
 	staleFile   string
 	staleLoaded bool
@@ -186,8 +186,8 @@ func (s *Server) refreshRoute(w http.ResponseWriter, r *http.Request, granted fu
 		return true
 	}
 	defer finish()
-	if s.cfg.Instances[name].Kind == KindExec {
-		s.refreshExec(w, name, performed)
+	if s.cfg.Instances[name].stateless() {
+		s.refreshMinted(w, name, performed)
 		return true
 	}
 	current, err := s.mgr.Lease(name)
@@ -223,8 +223,8 @@ func (s *Server) refreshRoute(w http.ResponseWriter, r *http.Request, granted fu
 }
 
 func (s *Server) answer(w http.ResponseWriter, name string) {
-	if s.cfg.Instances[name].Kind == KindExec {
-		s.answerExec(w, name)
+	if s.cfg.Instances[name].stateless() {
+		s.answerMinted(w, name)
 		return
 	}
 	lease, err := s.mgr.Lease(name)

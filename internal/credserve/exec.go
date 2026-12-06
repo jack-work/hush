@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os/exec"
 	"strings"
 	"time"
@@ -34,24 +33,6 @@ var (
 	errExecSignIn    = errors.New("sign-in needed")
 	errExecTransient = errors.New("credential command failed")
 )
-
-type execToken struct {
-	token   string
-	expires time.Time
-}
-
-type execFlight struct {
-	done chan struct{}
-	tok  execToken
-	err  error
-}
-
-type execState struct {
-	tokens   map[string]execToken
-	flights  map[string]*execFlight
-	failedAt map[string]time.Time
-	lastErr  map[string]error
-}
 
 func (in Instance) validateExec(name string) error {
 	fail := func(format string, a ...any) error {
@@ -83,51 +64,7 @@ func (in Instance) execTimeout() (time.Duration, error) {
 	return d, nil
 }
 
-// execGet returns a cached token while it has at least serveFloor left,
-// else runs the command once however many callers ask at the same time.
-// After a failure the command is not run again for MinRefreshInterval.
-func (s *Server) execGet(name string, force bool) (execToken, error) {
-	s.mu.Lock()
-	if s.exec.tokens == nil {
-		s.exec = execState{tokens: map[string]execToken{}, flights: map[string]*execFlight{}, failedAt: map[string]time.Time{}, lastErr: map[string]error{}}
-	}
-	if t, ok := s.exec.tokens[name]; ok && !force && t.expires.Sub(s.Now()) >= serveFloor {
-		s.mu.Unlock()
-		return t, nil
-	}
-	if f := s.exec.flights[name]; f != nil {
-		s.mu.Unlock()
-		<-f.done
-		return f.tok, f.err
-	}
-	if at, ok := s.exec.failedAt[name]; ok && s.Now().Sub(at) < s.MinRefreshInterval {
-		err := s.exec.lastErr[name]
-		s.mu.Unlock()
-		return execToken{}, err
-	}
-	f := &execFlight{done: make(chan struct{})}
-	s.exec.flights[name] = f
-	s.mu.Unlock()
-
-	f.tok, f.err = s.runExec(name)
-
-	s.mu.Lock()
-	delete(s.exec.flights, name)
-	if f.err == nil {
-		s.exec.tokens[name] = f.tok
-		delete(s.exec.failedAt, name)
-		delete(s.exec.lastErr, name)
-	} else {
-		delete(s.exec.tokens, name)
-		s.exec.failedAt[name] = s.Now()
-		s.exec.lastErr[name] = f.err
-	}
-	close(f.done)
-	s.mu.Unlock()
-	return f.tok, f.err
-}
-
-func (s *Server) runExec(name string) (execToken, error) {
+func (s *Server) runExec(name string) (mintedToken, error) {
 	in := s.cfg.Instances[name]
 	timeout, _ := in.execTimeout()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -141,16 +78,16 @@ func (s *Server) runExec(name string) (execToken, error) {
 	switch {
 	case errors.As(err, &exitErr) && exitErr.ExitCode() == execExitSignIn:
 		s.logger.Printf("cred: %s: command reports sign-in needed", name)
-		return execToken{}, errExecSignIn
+		return mintedToken{}, errExecSignIn
 	case ctx.Err() != nil:
 		s.logger.Printf("cred: %s: command timed out after %s", name, timeout)
-		return execToken{}, errExecTransient
+		return mintedToken{}, errExecTransient
 	case errors.As(err, &exitErr):
 		s.logger.Printf("cred: %s: command failed: exit %d", name, exitErr.ExitCode())
-		return execToken{}, errExecTransient
+		return mintedToken{}, errExecTransient
 	case err != nil:
 		s.logger.Printf("cred: %s: command did not run", name)
-		return execToken{}, errExecTransient
+		return mintedToken{}, errExecTransient
 	}
 	var doc struct {
 		Token     string `json:"token"`
@@ -158,14 +95,14 @@ func (s *Server) runExec(name string) (execToken, error) {
 	}
 	if json.Unmarshal(out.Bytes(), &doc) != nil || doc.Token == "" || doc.ExpiresAt <= 0 {
 		s.logger.Printf("cred: %s: command printed no {token, expires_at}", name)
-		return execToken{}, errExecTransient
+		return mintedToken{}, errExecTransient
 	}
 	exp := time.Unix(doc.ExpiresAt, 0)
 	if exp.Sub(s.Now()) < serveFloor {
 		s.logger.Printf("cred: %s: command printed a token that expires within %s", name, serveFloor)
-		return execToken{}, errExecTransient
+		return mintedToken{}, errExecTransient
 	}
-	return execToken{token: doc.Token, expires: exp}, nil
+	return mintedToken{token: doc.Token, expires: exp}, nil
 }
 
 type limitedWriter struct {
@@ -179,41 +116,4 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	}
 	l.n -= len(p)
 	return l.w.Write(p)
-}
-
-func (s *Server) answerExec(w http.ResponseWriter, name string) {
-	t, err := s.execGet(name, false)
-	if err != nil {
-		s.writeExecFailure(w, name, err)
-		return
-	}
-	s.clearStale(name)
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(struct {
-		Name      string `json:"name"`
-		Token     string `json:"token"`
-		ExpiresAt int64  `json:"expires_at"`
-	}{name, t.token, t.expires.Unix()})
-}
-
-func (s *Server) refreshExec(w http.ResponseWriter, name string, performed bool) {
-	if _, err := s.execGet(name, performed); err != nil {
-		s.writeExecFailure(w, name, err)
-		return
-	}
-	s.clearStale(name)
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "refreshed": performed})
-}
-
-func (s *Server) writeExecFailure(w http.ResponseWriter, name string, err error) {
-	if errors.Is(err, errExecSignIn) {
-		s.writeStale(w, name)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusBadGateway)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "transient", "name": name, "reason": errExecTransient.Error()})
 }

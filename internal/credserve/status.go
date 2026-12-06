@@ -44,8 +44,8 @@ func (s *Server) status() map[string]credStatus {
 	for _, name := range names {
 		in := s.cfg.Instances[name]
 		st := credStatus{Kind: in.Kind}
-		if in.Kind == KindExec {
-			st = s.execStatus(name, st, now)
+		if in.stateless() {
+			st = s.mintedStatus(name, st, now)
 		} else {
 			lease, err := s.mgr.Lease(name)
 			switch {
@@ -77,24 +77,6 @@ func (s *Server) status() map[string]credStatus {
 		out[name] = st
 	}
 	return out
-}
-
-func (s *Server) execStatus(name string, st credStatus, now time.Time) credStatus {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if t, ok := s.exec.tokens[name]; ok && t.expires.Sub(now) >= serveFloor {
-		st.State, st.ExpiresAt = stateOK, t.expires.Unix()
-		return st
-	}
-	switch err := s.exec.lastErr[name]; {
-	case errors.Is(err, errExecSignIn):
-		st.State, st.Reason = stateStale, reasonSignIn
-	case err != nil:
-		st.State, st.Reason = stateFailing, errExecTransient.Error()
-	default:
-		st.State = stateUnminted
-	}
-	return st
 }
 
 // SetStaleFile keeps each stale episode's start on disk at path, so a restart

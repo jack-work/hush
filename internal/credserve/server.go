@@ -4,12 +4,15 @@ package credserve
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +38,7 @@ type Server struct {
 	// LoginClient reaches the device-flow endpoints for a remote copilot
 	// sign-in; nil means a client fenced to the config's egress hosts.
 	LoginClient *http.Client
+	MintClient  *http.Client
 
 	mu          sync.Mutex
 	cells       map[string]*cell
@@ -107,7 +111,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if u, ok := r.Context().Value(peerKey{}).(uint32); ok {
 					uid = strconv.FormatUint(uint64(u), 10)
 				}
-				s.logger.Printf("cred: audit %s principal=%s uid=%s -> %d", name, who, uid, rec.status)
+				s.logger.Printf("cred: audit %s principal=%s uid=%s -> %d%s", name, who, uid, rec.status, auditContext(r))
 			}()
 		}
 	}
@@ -144,7 +148,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET only")
 		return
 	}
-	if r.URL.RawQuery != "" {
+	if !onlyNarrowQuery(r) {
 		refuseCredQuery(w)
 		return
 	}
@@ -158,7 +162,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "not_granted", "this credential is served only to the principals that name it")
 		return
 	}
-	s.answer(w, name)
+	s.answerCred(w, r, name)
 }
 
 func (s *Server) refreshRoute(w http.ResponseWriter, r *http.Request, granted func(string) bool) bool {
@@ -230,7 +234,7 @@ func (s *Server) refreshRoute(w http.ResponseWriter, r *http.Request, granted fu
 
 func (s *Server) answer(w http.ResponseWriter, name string) {
 	if s.cfg.Instances[name].stateless() {
-		s.answerMinted(w, name)
+		s.answerMinted(w, name, nil)
 		return
 	}
 	lease, err := s.mgr.Lease(name)
@@ -355,6 +359,29 @@ func (s *Server) writeCredentialFailure(w http.ResponseWriter, name string, err 
 	}
 }
 
+func onlyNarrowQuery(r *http.Request) bool {
+	for key := range r.URL.Query() {
+		if key != "narrow" {
+			return false
+		}
+	}
+	return true
+}
+
 func refuseCredQuery(w http.ResponseWriter) {
 	writeError(w, http.StatusBadRequest, "invalid_request", "GET /cred/<name> takes no query: a parameter this server does not apply is refused, never ignored")
+}
+
+var requestIDRE = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+func auditContext(r *http.Request) string {
+	var b strings.Builder
+	if id := r.Header.Get("X-Request-Id"); requestIDRE.MatchString(id) {
+		b.WriteString(" request=" + id)
+	}
+	if n := r.URL.Query().Get("narrow"); n != "" {
+		sum := sha256.Sum256([]byte(n))
+		b.WriteString(" narrow=sha256:" + hex.EncodeToString(sum[:6]))
+	}
+	return b.String()
 }

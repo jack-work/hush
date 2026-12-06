@@ -305,8 +305,8 @@ func runCredLogin(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if conf.Instances[args[0]].Kind == credserve.KindExec {
-		return fmt.Errorf("%s is kind %q: it signs in through its own command, not hush", args[0], credserve.KindExec)
+	if in := conf.Instances[args[0]]; in.Stateless() {
+		return fmt.Errorf("%s is kind %q: hush keeps no sign-in for it", args[0], in.Kind)
 	}
 	read := credReadCode
 	if read == nil && conf.Instances[args[0]].Kind != credserve.KindChatGPT {

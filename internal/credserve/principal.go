@@ -109,7 +109,7 @@ func (s *Server) servePrincipal(w http.ResponseWriter, r *http.Request, name str
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": principalOnlyCred})
 		return
 	}
-	if r.URL.RawQuery != "" {
+	if !onlyNarrowQuery(r) {
 		refuseCredQuery(w)
 		return
 	}
@@ -137,7 +137,7 @@ func (s *Server) servePrincipal(w http.ResponseWriter, r *http.Request, name str
 			return
 		}
 	}
-	s.answer(w, cred)
+	s.answerCred(w, r, cred)
 }
 
 func (s *Server) principalRefresh(w http.ResponseWriter, r *http.Request, p PrincipalAuth, uid uint32) bool {

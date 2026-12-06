@@ -4,6 +4,7 @@ package credserve
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +19,11 @@ func TestCredRefusesAnyQueryOnEverySocket(t *testing.T) {
 				}
 				continue
 			}
-			if a.status != http.StatusBadRequest || a.Error != "invalid_request" || a.Token != "" {
+			want := "invalid_request"
+			if strings.HasPrefix(q, "?narrow=") {
+				want = "narrow_unsupported"
+			}
+			if a.status != http.StatusBadRequest || a.Error != want || a.Token != "" {
 				t.Fatalf("%s %q: %d %q", sock, q, a.status, a.raw)
 			}
 		}

@@ -46,6 +46,13 @@ type Instance struct {
 	Timeout string   `toml:"timeout"`
 
 	Exclusive bool `toml:"exclusive"`
+
+	AppID          string            `toml:"app_id"`
+	InstallationID string            `toml:"installation_id"`
+	KeyFile        string            `toml:"key_file"`
+	Permissions    map[string]string `toml:"permissions"`
+	Repositories   []string          `toml:"repositories"`
+	APIURL         string            `toml:"api_url"`
 }
 
 type Principal struct {
@@ -119,6 +126,9 @@ func ParseConfig(data []byte) (*Config, error) {
 			c.Instances[name] = in
 		case KindAntigravity:
 			in = in.antigravityDefaults()
+			c.Instances[name] = in
+		case KindGitHubApp:
+			in = in.githubAppDefaults()
 			c.Instances[name] = in
 		}
 		if err := in.validate(name); err != nil {
@@ -197,6 +207,12 @@ func (in Instance) validate(name string) error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("cred config: instance %s: "+format, append([]any{name}, a...)...)
 	}
+	if in.Kind == KindGitHubApp {
+		return in.validateGitHubApp(name)
+	}
+	if in.hasGitHubAppFields() {
+		return fail("app_id, installation_id, key_file, permissions, repositories and api_url belong to kind %q", KindGitHubApp)
+	}
 	if in.Kind == KindExec {
 		return in.validateExec(name)
 	}
@@ -242,7 +258,7 @@ func (in Instance) validate(name string) error {
 			return fail("authorize_url and redirect_uri belong to kind %q", KindRefreshToken)
 		}
 	default:
-		return fail("kind must be %q, %q, %q, %q, %q or %q, not %q", KindAnthropic, KindAntigravity, KindRefreshToken, KindCopilot, KindChatGPT, KindExec, in.Kind)
+		return fail("kind must be %q, %q, %q, %q, %q, %q or %q, not %q", KindAnthropic, KindAntigravity, KindRefreshToken, KindCopilot, KindChatGPT, KindExec, KindGitHubApp, in.Kind)
 	}
 	for key, raw := range need {
 		if raw == "" {
@@ -298,7 +314,7 @@ func (in Instance) OAuthConfig(name string) oauth.Config {
 }
 
 func (in Instance) egressURLs() []string {
-	return []string{in.TokenURL, in.DeviceURL, in.GitHubTokenURL}
+	return []string{in.TokenURL, in.DeviceURL, in.GitHubTokenURL, in.APIURL}
 }
 
 func (c *Config) EgressHosts() []string {

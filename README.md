@@ -161,7 +161,7 @@ ttl = "168h"
 max_ttl = "720h"            # work renews ttl up to this; unset, ttl is a hard lifetime
 
 [unlock]
-method = "keyring"          # or "passphrase" (TTY), "exec", "file", "auto"
+method = "keyring"          # or "auto" (the default), "passphrase" (TTY), "exec", "file"
 
 [unlock.keyring]
 service = "hush"
@@ -175,6 +175,8 @@ account = "default"
 # (mode 0600 or tighter, or I refuse it):
 # file = "/home/you/.config/hush/passphrase"
 ```
+
+`method` defaults to `auto`, and an empty `method` means the same. `auto` reads the passphrase from your OS keyring; when there is none saved I ask once on the terminal, check it against the identity, and save it there, and after that I start silent. no keyring (no Secret Service, no dbus)? I ask on every start and say so once. `keyring` only reads the keyring and refuses with a pointer to `hush keyring set` when the entry is missing or does not unlock the identity. `passphrase` always asks on the terminal. `exec` and `file` are below.
 
 priority: flags, then env (`HUSH_TTL`, `HUSH_MAX_TTL`, `HUSH_IDENTITY`, `HUSH_CONFIG_DIR` / `HUSH_STATE_DIR` / `HUSH_RUNTIME_DIR`), then config, then XDG defaults. your word is final. the `HUSH_*` directory overrides let dev shells and embedded callers pin every singleton without colliding with your real one.
 

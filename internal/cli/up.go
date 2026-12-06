@@ -212,11 +212,6 @@ func lockHolder(pidPath string) string {
 }
 
 func promptAndUnlock(ctx context.Context, identityFile string) (*identity.DecryptedIdentity, error) {
-	// Build the resolver from the active config. Method defaults to
-	// "passphrase" (TTY prompt) when nothing is set in hush.toml, so
-	// behavior is identical to before this seam existed. Verify keeps
-	// caching backends from trusting or persisting a passphrase that
-	// doesn't decrypt the identity.
 	u, err := unlock.New(cfg.Unlock, unlock.Hooks{
 		IdentityFile: identityFile,
 		Verify: func(pp []byte) error {

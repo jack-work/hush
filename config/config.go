@@ -22,24 +22,7 @@ type Config struct {
 	Unlock       UnlockConfig
 }
 
-// UnlockConfig controls how the agent acquires the passphrase that
-// decrypts the on-disk age identity at startup. The chosen method is a
-// property of the host (and its surrounding desktop environment), not
-// of any particular consumer or secret — hush owns the bootstrap so
-// every consumer (figaro, gws, brave, ...) gets the same UX for free.
-//
-// Default is "passphrase" (TTY prompt), preserving today's behavior.
 type UnlockConfig struct {
-	// Method names the resolver:
-	//
-	//   "passphrase" (default) — prompt on the terminal.
-	//   "keyring"              — look up in the OS keyring
-	//                            (Secret Service / Keychain / Credential
-	//                            Manager) under Service/Account.
-	//   "exec"                 — run an external command and read the
-	//                            passphrase from its stdout.
-	//   "file"                 : read the passphrase out of a file that
-	//                            only the owner can read.
 	Method string
 
 	// Keyring is consulted when Method == "keyring".

@@ -75,13 +75,6 @@ var ErrIdentityUnreadable = errors.New("identity not readable; the keyring was n
 // does not decrypt the identity. The entry is never deleted for it.
 var ErrSavedPassphraseRejected = errors.New("the passphrase saved in the keyring does not unlock the identity")
 
-// New constructs an Unlocker from the unlock section of the resolved
-// hush config. An empty Method is treated as "passphrase" (TTY prompt),
-// preserving today's default behavior.
-//
-// New does not perform any I/O; backends do their work in Passphrase.
-// This makes it cheap to call from cmd.PersistentPreRun or library code
-// that wants to validate config without actually unlocking.
 func New(cfg config.UnlockConfig, hooks Hooks) (Unlocker, error) {
 	switch cfg.Method {
 	case "", "auto":

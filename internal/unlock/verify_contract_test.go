@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"filippo.io/age"
-	"github.com/zalando/go-keyring"
 
 	"github.com/jack-work/hush/internal/identity"
 )
@@ -45,10 +44,7 @@ func realVerify(idFile string) func([]byte) error {
 
 func TestAutoUnlocker_KeyringHitSurvivesDestructiveVerify(t *testing.T) {
 	const svc, acct, pass = "hush-verify-hit", "default", "hunter2"
-	keyring.MockInit()
-	if err := keyring.Set(svc, acct, pass); err != nil {
-		t.Fatalf("seed keyring: %v", err)
-	}
+	seed(t, useMemoryKeyring(t), svc, acct, pass)
 
 	u, _ := New(autoCfg(svc, acct), Hooks{Verify: realVerify(writeIdentity(t, pass))})
 	got, err := u.Passphrase(context.Background())
@@ -62,7 +58,7 @@ func TestAutoUnlocker_KeyringHitSurvivesDestructiveVerify(t *testing.T) {
 
 func TestAutoUnlocker_KeyringStoreSurvivesDestructiveVerify(t *testing.T) {
 	const svc, acct, pass = "hush-verify-miss", "default", "hunter2"
-	keyring.MockInit()
+	kr := useMemoryKeyring(t)
 
 	u, _ := New(autoCfg(svc, acct), Hooks{
 		Verify: realVerify(writeIdentity(t, pass)),
@@ -75,17 +71,14 @@ func TestAutoUnlocker_KeyringStoreSurvivesDestructiveVerify(t *testing.T) {
 	if string(got) != pass {
 		t.Fatalf("caller got %q, want %q", got, pass)
 	}
-	if v, err := keyring.Get(svc, acct); err != nil || v != pass {
+	if v, err := kr.Memory.Get(svc, acct); err != nil || v != pass {
 		t.Fatalf("keyring holds %q (err %v), want %q", v, err, pass)
 	}
 }
 
 func TestKeyringUnlocker_SurvivesDestructiveVerify(t *testing.T) {
 	const svc, acct, pass = "hush-verify-explicit", "default", "hunter2"
-	keyring.MockInit()
-	if err := keyring.Set(svc, acct, pass); err != nil {
-		t.Fatalf("seed keyring: %v", err)
-	}
+	seed(t, useMemoryKeyring(t), svc, acct, pass)
 
 	cfg := autoCfg(svc, acct)
 	cfg.Method = "keyring"

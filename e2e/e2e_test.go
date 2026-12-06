@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		hushBin += ".exe"
 	}
-	out, err := exec.Command("go", "build", "-buildvcs=false", "-o", hushBin, "..").CombinedOutput()
+	out, err := exec.Command("go", "build", "-buildvcs=false", "-tags", "hushtest", "-o", hushBin, "..").CombinedOutput()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build hush: %v\n%s", err, out)
 		os.Exit(1)

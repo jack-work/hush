@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -71,11 +72,59 @@ func (f *flight) abandon() {
 	f.mu.Unlock()
 }
 
+// Memory is a keyring held in this process only. It is what every test
+// process and every hushtest build gets in place of the Secret Service.
+type Memory struct {
+	mu      sync.Mutex
+	entries map[string]string
+}
+
+func NewMemory() *Memory { return &Memory{entries: map[string]string{}} }
+
+func memoryKey(service, account string) string { return service + "\x00" + account }
+
+func (m *Memory) Get(service, account string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.entries[memoryKey(service, account)]
+	if !ok {
+		return "", ErrNotFound
+	}
+	return v, nil
+}
+
+func (m *Memory) Set(service, account, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.entries[memoryKey(service, account)] = value
+	return nil
+}
+
+func (m *Memory) Delete(service, account string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := memoryKey(service, account)
+	if _, ok := m.entries[k]; !ok {
+		return ErrNotFound
+	}
+	delete(m.entries, k)
+	return nil
+}
+
+func osKeyringReachable() bool { return !testing.Testing() && !hushtestBuild }
+
+func defaultBackend() Backend {
+	if osKeyringReachable() {
+		return secretService{}
+	}
+	return NewMemory()
+}
+
 var (
 	mu      sync.Mutex
-	backend Backend = secretService{}
-	timeout         = defaultTimeout
-	calls           = newFlight()
+	backend = defaultBackend()
+	timeout = defaultTimeout
+	calls   = newFlight()
 )
 
 func Use(b Backend, limit time.Duration) (restore func()) {

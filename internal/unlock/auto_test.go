@@ -5,9 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/zalando/go-keyring"
-
 	"github.com/jack-work/hush/config"
+	"github.com/jack-work/hush/internal/oskeyring"
 )
 
 func autoCfg(svc, acct string) config.UnlockConfig {
@@ -22,10 +21,7 @@ func autoCfg(svc, acct string) config.UnlockConfig {
 
 func TestAutoUnlocker_KeyringHitIsSilent(t *testing.T) {
 	const svc, acct, pp = "hush-auto-test-hit", "default", "stored-pass"
-	if err := keyring.Set(svc, acct, pp); err != nil {
-		t.Fatalf("seed keyring: %v", err)
-	}
-	t.Cleanup(func() { _ = keyring.Delete(svc, acct) })
+	seed(t, useMemoryKeyring(t), svc, acct, pp)
 
 	u, err := New(autoCfg(svc, acct), Hooks{})
 	if err != nil {
@@ -70,8 +66,7 @@ func promptWith(pp string) func(context.Context) ([]byte, error) {
 
 func TestAutoUnlocker_MissPromptsVerifiesStores(t *testing.T) {
 	const svc, acct = "hush-auto-test-miss", "default"
-	_ = keyring.Delete(svc, acct)
-	t.Cleanup(func() { _ = keyring.Delete(svc, acct) })
+	kr := useMemoryKeyring(t)
 
 	u, _ := New(autoCfg(svc, acct), Hooks{
 		Verify: verifyOnly("good"),
@@ -84,15 +79,14 @@ func TestAutoUnlocker_MissPromptsVerifiesStores(t *testing.T) {
 	if string(got) != "good" {
 		t.Fatalf("got %q, want %q", got, "good")
 	}
-	if v, err := keyring.Get(svc, acct); err != nil || v != "good" {
+	if v, err := kr.Memory.Get(svc, acct); err != nil || v != "good" {
 		t.Fatalf("keyring after store: %q, %v", v, err)
 	}
 }
 
 func TestAutoUnlocker_UnverifiedPromptIsNotPersisted(t *testing.T) {
 	const svc, acct = "hush-auto-test-junk", "default"
-	_ = keyring.Delete(svc, acct)
-	t.Cleanup(func() { _ = keyring.Delete(svc, acct) })
+	kr := useMemoryKeyring(t)
 
 	u, _ := New(autoCfg(svc, acct), Hooks{
 		Verify: verifyOnly("good"),
@@ -101,17 +95,15 @@ func TestAutoUnlocker_UnverifiedPromptIsNotPersisted(t *testing.T) {
 	if _, err := u.Passphrase(context.Background()); err == nil {
 		t.Fatal("expected error for unverifiable passphrase")
 	}
-	if _, err := keyring.Get(svc, acct); !errors.Is(err, keyring.ErrNotFound) {
+	if _, err := kr.Memory.Get(svc, acct); !errors.Is(err, oskeyring.ErrNotFound) {
 		t.Fatalf("junk was persisted to the keyring: %v", err)
 	}
 }
 
 func TestAutoUnlocker_StaleEntryInvalidatedAndReprompted(t *testing.T) {
 	const svc, acct = "hush-auto-test-stale", "default"
-	if err := keyring.Set(svc, acct, "j"); err != nil {
-		t.Fatalf("seed keyring: %v", err)
-	}
-	t.Cleanup(func() { _ = keyring.Delete(svc, acct) })
+	kr := useMemoryKeyring(t)
+	seed(t, kr, svc, acct, "j")
 
 	u, _ := New(autoCfg(svc, acct), Hooks{
 		Verify: verifyOnly("good"),
@@ -124,7 +116,7 @@ func TestAutoUnlocker_StaleEntryInvalidatedAndReprompted(t *testing.T) {
 	if string(got) != "good" {
 		t.Fatalf("got %q, want %q", got, "good")
 	}
-	if v, err := keyring.Get(svc, acct); err != nil || v != "good" {
+	if v, err := kr.Memory.Get(svc, acct); err != nil || v != "good" {
 		t.Fatalf("keyring after heal: %q, %v", v, err)
 	}
 }

@@ -24,6 +24,7 @@ import (
 const (
 	KindRefreshToken = "refresh_token"
 	KindCopilot      = "copilot"
+	KindStatic       = "static"
 )
 
 type Instance struct {
@@ -43,6 +44,7 @@ type Instance struct {
 	// Command and Timeout belong to kind "exec" only.
 	Command []string `toml:"command"`
 	Timeout string   `toml:"timeout"`
+	Lease   string   `toml:"lease"`
 
 	Exclusive bool `toml:"exclusive"`
 
@@ -206,6 +208,12 @@ func (in Instance) validate(name string) error {
 	if in.Kind == KindExec {
 		return in.validateExec(name)
 	}
+	if in.Kind == KindStatic {
+		return in.validateStatic(name)
+	}
+	if in.Lease != "" {
+		return fail("lease belongs to kind %q", KindStatic)
+	}
 	if len(in.Command) > 0 || in.Timeout != "" {
 		return fail("command and timeout belong to kind %q", KindExec)
 	}
@@ -293,7 +301,7 @@ func kindNames() string {
 	for _, p := range oauth.PinnedProviders() {
 		kinds = append(kinds, strconv.Quote(p.Grant))
 	}
-	kinds = append(kinds, strconv.Quote(KindRefreshToken), strconv.Quote(KindCopilot), strconv.Quote(KindExec), strconv.Quote(KindGitHubApp))
+	kinds = append(kinds, strconv.Quote(KindRefreshToken), strconv.Quote(KindCopilot), strconv.Quote(KindExec), strconv.Quote(KindGitHubApp), strconv.Quote(KindStatic))
 	return strings.Join(kinds, ", ")
 }
 

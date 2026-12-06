@@ -57,10 +57,10 @@ put me on a box where agents work and nobody sits at the keyboard. I run as user
 |---|---|---|
 | `/run/hush/<principal>.sock` | that principal's users | `GET /cred/<name>`, only for the instances it was granted |
 | `/run/hush/cred.sock` | `credUsers` | `GET /cred/<name>` for every instance |
-| `/run/hush/drop.sock` | `dropUsers` | start and finish a sign-in, ask for a refresh. replies carry a URL or a device code. never a token |
+| `/run/hush/drop.sock` | `dropUsers` | start and finish a sign-in, put a static key, ask for a refresh. replies carry a URL or a device code. never a token |
 | `/run/hush/admin.sock` | the `hush` uid | `GET /status`, refresh, sign-in, `GET /cred/<name>` |
 
-**what I mint for.** `chatgpt`, `copilot` (GitHub device flow, then the Copilot token), `anthropic` (pinned to the Max grant), `antigravity` (pinned to Google's Antigravity sign-in, for Code Assist), `refresh_token` (any OAuth app you name: client, token URL, scopes) and `exec`, a credential another tool already holds: I run its command, it prints `{"token", "expires_at"}`, I serve that until it's about to go. exit 3 means "sign in again".
+**what I mint for.** `chatgpt`, `copilot` (GitHub device flow, then the Copilot token), `anthropic` (pinned to the Max grant), `antigravity` (pinned to Google's Antigravity sign-in, for Code Assist), `refresh_token` (any OAuth app you name: client, token URL, scopes), `exec`, a credential another tool already holds: I run its command, it prints `{"token", "expires_at"}`, I serve that until it's about to go. exit 3 means "sign in again". and `static`, an API key that never expires: you put it on the drop box (`PUT /secret/<name>` with `{"secret": "..."}`), I seal it to my recipient and serve it with a lease (`lease`, default 15m), so a reader holds it no longer than that past my last answer. nobody reads it back through the drop box, and only a principal that lists it gets it: never the cred socket, never a consent grant.
 
 **how I hand it out.** a bearer leaves me with at least 30 seconds of life on it, or I refresh first. ten callers at once get one refresh between them, and after a failure I wait before trying again. on stop I drain: no refresh in flight gets cut in half, and a rotated pair hits the disk before anybody sees it ([docs/refresh-drain.md](docs/refresh-drain.md)).
 

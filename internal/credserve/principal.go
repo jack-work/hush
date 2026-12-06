@@ -95,7 +95,7 @@ func (s *Server) servePrincipal(w http.ResponseWriter, r *http.Request, name str
 		writeError(w, http.StatusForbidden, "forbidden", "peer not allowed")
 		return
 	}
-	if p.Login && s.loginRoute(w, r) {
+	if p.Login && (s.loginRoute(w, r) || s.secretRoute(w, r)) {
 		return
 	}
 	if p.Refresh && s.principalRefresh(w, r, p, uid) {

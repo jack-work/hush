@@ -135,6 +135,7 @@ func runCredServe(cmd *cobra.Command, _ []string) (result error) {
 	srv := credserve.NewServer(conf, mgr, uid, logger)
 	srv.SetPrincipals(principals, conf.AllowUser != "")
 	srv.SetStaleFile(filepath.Join(stateDir, "stale.json"))
+	srv.SetSecretDir(filepath.Join(stateDir, "secret"), ids)
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	if conf.AllowUser != "" {
@@ -307,6 +308,9 @@ func runCredLogin(cmd *cobra.Command, args []string) error {
 	}
 	if in := conf.Instances[args[0]]; in.Stateless() {
 		return fmt.Errorf("%s is kind %q: hush keeps no sign-in for it", args[0], in.Kind)
+	}
+	if conf.Instances[args[0]].Kind == credserve.KindStatic {
+		return fmt.Errorf("%s is kind %q: put its secret on the drop box (PUT /secret/%s), not by login", args[0], credserve.KindStatic, args[0])
 	}
 	read := credReadCode
 	if read == nil && !conf.Instances[args[0]].LoopbackLogin() {

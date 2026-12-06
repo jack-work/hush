@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/jack-work/hush/internal/oauth"
 )
 
@@ -49,6 +51,8 @@ type Server struct {
 	staleAt     map[string]time.Time
 	staleFile   string
 	staleLoaded bool
+	secretDir   string
+	secretIDs   []age.Identity
 	connMu      sync.Mutex
 	connections sync.WaitGroup
 	conns       map[net.Conn]bool
@@ -129,7 +133,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "peer not allowed")
 		return
 	}
-	if s.loginRoute(w, r) {
+	if s.loginRoute(w, r) || s.secretRoute(w, r) {
 		return
 	}
 	if r.URL.Path == "/status" {
@@ -190,6 +194,10 @@ func (s *Server) refreshRoute(w http.ResponseWriter, r *http.Request, granted fu
 		writeError(w, 400, "invalid_request", "invalid request")
 		return true
 	}
+	if s.cfg.Instances[name].Kind == KindStatic {
+		s.refreshStatic(w, name)
+		return true
+	}
 	finish, performed, err := s.beginRemoteRefresh(name)
 	if err != nil {
 		s.writeOperationError(w, name, err)
@@ -235,6 +243,10 @@ func (s *Server) refreshRoute(w http.ResponseWriter, r *http.Request, granted fu
 func (s *Server) answer(w http.ResponseWriter, name string) {
 	if s.cfg.Instances[name].stateless() {
 		s.answerMinted(w, name, nil)
+		return
+	}
+	if s.cfg.Instances[name].Kind == KindStatic {
+		s.answerStatic(w, name)
 		return
 	}
 	lease, err := s.mgr.Lease(name)

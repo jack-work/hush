@@ -77,7 +77,7 @@ func (s *Server) authorizeCred(p PrincipalAuth, credential string) (*ConsentGran
 	if s.cfg.Instances[credential].Exclusive {
 		return nil, errNotGranted
 	}
-	if s.cfg.ConsentGrants == "" {
+	if s.cfg.ConsentGrants == "" || s.cfg.Instances[credential].Kind == KindStatic {
 		return nil, errNotGranted
 	}
 	g, ok, err := liveConsent(s.cfg.ConsentGrants, p.Name, credential, s.Now())

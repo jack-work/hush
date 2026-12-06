@@ -34,7 +34,7 @@ let
 
   instanceType = types.submodule {
     options = {
-      kind = mkOption { type = types.enum [ "anthropic" "antigravity" "refresh_token" "copilot" "chatgpt" "exec" "github-app" ]; };
+      kind = mkOption { type = types.enum [ "anthropic" "antigravity" "refresh_token" "copilot" "chatgpt" "exec" "github-app" "static" ]; };
       clientId = mkOption { type = types.str; default = ""; };
       tokenUrl = mkOption { type = types.str; default = ""; };
       scopes = mkOption { type = types.str; default = ""; };
@@ -57,6 +57,16 @@ let
         '';
       };
       timeout = mkOption { type = types.nullOr types.str; default = null; description = "kind = \"exec\" only (default 30s)."; };
+      lease = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "15m";
+        description = ''
+          kind = "static" only: how long a reader may hold the key, from 1m to 24h (default 15m). A static instance is a
+          key the owner puts on the drop box (PUT /secret/<name>, write-only), sealed to the recipient in the state
+          directory. Only principals that list it read it: the cred socket (credUsers) and consent grants never do.
+        '';
+      };
       clientSecretFile = mkOption {
         type = types.nullOr types.str;
         default = null;
@@ -250,7 +260,7 @@ let
 
   hushSockets = let
     L = layouts.hush;
-    shared = lib.attrNames (lib.filterAttrs (_: i: !i.exclusive) hushCfg.instances);
+    shared = lib.attrNames (lib.filterAttrs (_: i: !i.exclusive && i.kind != "static") hushCfg.instances);
     builtin =
       lib.optionalAttrs (hushCfg.credUsers != [ ] && shared != [ ]) {
         cred = { users = hushCfg.credUsers; credentials = shared; login = false; refresh = false; refreshCredentials = [ ]; socketPath = hushCfg.socketPath; };
@@ -304,6 +314,7 @@ let
       repositories = if i.repositories == [ ] then null else i.repositories;
       api_url = if isApp i then i.apiUrl else null;
       exclusive = i.exclusive;
+      lease = i.lease;
     };
 
     configFile = (pkgs.formats.toml { }).generate "${L.service}.toml" ({
@@ -378,7 +389,7 @@ let
       antigravity = "https://oauth2.googleapis.com/token";
     };
 
-    egressUrls = lib.concatMap (i: if i.kind == "exec" then [ ] else if isApp i then [ i.apiUrl ] else if pinnedTokenUrl ? ${i.kind} then [ pinnedTokenUrl.${i.kind} ] else lib.filter (u: u != null) [ i.tokenUrl i.deviceUrl i.githubTokenUrl ])
+    egressUrls = lib.concatMap (i: if i.kind == "exec" || i.kind == "static" then [ ] else if isApp i then [ i.apiUrl ] else if pinnedTokenUrl ? ${i.kind} then [ pinnedTokenUrl.${i.kind} ] else lib.filter (u: u != null) [ i.tokenUrl i.deviceUrl i.githubTokenUrl ])
       (lib.attrValues cfg.instances);
     hostOf = u: let m = builtins.match "https://([a-zA-Z0-9.-]+)(/.*)?" u; in if m == null then null else lib.head m;
     egressHosts = lib.unique (lib.filter (h: h != null) (map hostOf egressUrls));

@@ -44,7 +44,7 @@ func (in Instance) validateExec(name string) error {
 	if !strings.HasPrefix(in.Command[0], "/") {
 		return fail("command[0] %q is not an absolute path", in.Command[0])
 	}
-	if in.AuthorizeURL != "" || in.TokenURL != "" || in.RedirectURI != "" || in.ClientID != "" || in.Scopes != "" || in.DeviceURL != "" || in.GitHubTokenURL != "" {
+	if in.AuthorizeURL != "" || in.TokenURL != "" || in.RedirectURI != "" || in.ClientID != "" || in.Scopes != "" || in.DeviceURL != "" || in.GitHubTokenURL != "" || in.Lease != "" {
 		return fail("kind %q takes command and timeout only", KindExec)
 	}
 	if _, err := in.execTimeout(); err != nil {

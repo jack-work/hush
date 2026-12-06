@@ -46,6 +46,8 @@ func (s *Server) status() map[string]credStatus {
 		st := credStatus{Kind: in.Kind}
 		if in.stateless() {
 			st = s.mintedStatus(name, st, now)
+		} else if in.Kind == KindStatic {
+			st = s.staticStatus(name, st)
 		} else {
 			lease, err := s.mgr.Lease(name)
 			switch {

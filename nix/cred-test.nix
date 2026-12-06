@@ -66,8 +66,9 @@ pkgs.testers.runNixOSTest {
         audit = true;
       };
       instances.chatgpt-personal.kind = "chatgpt";
-      # A principal with its own socket: outsider may read anthropic-work there and nothing else.
-      principals.keel = { users = [ "outsider" ]; credentials = [ "anthropic-work" ]; };
+      instances.fakelabs = { kind = "static"; lease = "10m"; audit = true; };
+      # A principal with its own socket: outsider may read anthropic-work and fakelabs there and nothing else.
+      principals.keel = { users = [ "outsider" ]; credentials = [ "anthropic-work" "fakelabs" ]; };
       # LoadCredential: lc-granted may read anthropic-work as "token" and nothing else; lc-ungranted has no grant.
       unitGrants."lc-granted.service".token = "anthropic-work";
     };
@@ -234,6 +235,35 @@ pkgs.testers.runNixOSTest {
             minter.fail(f"runuser -u {user} -- curl -s --unix-socket /run/hush/drop.sock http://m/status")
         status, doc = call("root", "drop", "POST", "/login-start/chatgpt-personal", "{}")
         assert status == 403, doc
+
+    with subtest("static: a drop user puts a key; only a principal that lists it reads it"):
+        KEY = "fk-vm-static-5e2d81c0a7"
+        status, doc = call("figaro", "cred", "GET", "/cred/fakelabs")
+        assert status == 403 and doc["error"] == "not_granted", doc
+        status, doc = call("outsider", "keel", "GET", "/cred/fakelabs")
+        assert status == 503 and doc["reason"] == "sign-in needed", doc
+        status, doc = call("figaro", "cred", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
+        assert status == 404, doc
+        status, doc = call("root", "drop", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
+        assert status == 403, doc
+        status, doc = call("jack", "drop", "PUT", "/secret/anthropic-work", f'{{"secret":"{KEY}"}}')
+        assert status == 404, doc
+        status, doc = call("jack", "drop", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
+        assert status == 200 and doc == {"stored": True}, doc
+        before = int(minter.succeed("date +%s"))
+        status, doc = call("outsider", "keel", "GET", "/cred/fakelabs")
+        assert status == 200 and doc["token"] == KEY and 590 <= doc["expires_at"] - before <= 610, doc
+        for user, sock in [("figaro", "cred"), ("jack", "drop")]:
+            status, doc = call(user, sock, "GET", "/cred/fakelabs")
+            assert status == 403 and doc["error"] == "not_granted" and KEY not in json.dumps(doc), (user, doc)
+        minter.succeed("test \"$(stat -c '%U %a' /var/lib/hush/secret/fakelabs)\" = 'hush 600'")
+        minter.fail(f"grep -rq {KEY} /var/lib/hush")
+        minter.succeed("systemctl restart hush.service")
+        status, doc = call("outsider", "keel", "GET", "/cred/fakelabs")
+        assert status == 200 and doc["token"] == KEY, doc
+        journal = minter.succeed("journalctl -u hush.service -o cat --no-pager")
+        assert "cred: fakelabs: secret put by uid" in journal and "cred: audit fakelabs principal=keel" in journal, journal
+        assert KEY not in journal, "a static key reached the journal"
 
     with subtest("admin socket: the hush uid reads status; nobody else"):
         status, doc = call("hush", "admin", "GET", "/status")

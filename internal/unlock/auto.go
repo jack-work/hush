@@ -20,9 +20,12 @@ import (
 // provider or selecting a different unlock method.
 //
 // The (service, account) pair comes from [unlock.keyring] in hush.toml
-// (defaults: <app>/default at the config layer). When the embedded
-// managed mode is in play, the service is typically the consuming app's
-// name, so figaro's keyring entry is independent of, say, gws's.
+// (see config for the defaults). When the embedded managed mode is in
+// play, the service is typically the consuming app's name, so figaro's
+// keyring entry is independent of, say, gws's.
+//
+// It never deletes an entry. One that does not verify is left in place
+// and replaced only by a passphrase that does.
 type autoUnlocker struct {
 	service string
 	account string
@@ -33,33 +36,25 @@ func (u *autoUnlocker) Passphrase(ctx context.Context) ([]byte, error) {
 	if u.service == "" || u.account == "" {
 		return nil, fmt.Errorf("unlock method 'auto' requires non-empty service and account")
 	}
+	if err := u.hooks.identityReadable(); err != nil {
+		return nil, err
+	}
 
-	// 1. Try keyring read.
 	v, err := oskeyring.Get(u.service, u.account)
 	switch {
 	case err == nil && v != "":
 		pp := []byte(v)
-		if verr := u.hooks.verify(pp); verr != nil {
-			// The cached entry no longer decrypts the identity — a bad
-			// write, or a rotated identity. A stale entry would otherwise
-			// fail silently on every startup with no recovery path, so
-			// invalidate it and fall through to the prompt.
-			wipe(pp)
-			_ = oskeyring.Delete(u.service, u.account)
-			fmt.Fprintf(os.Stderr, "[hush] saved passphrase for %q no longer unlocks the identity (%v) — cleared it, prompting again.\n", u.service, verr)
-			return u.bootstrapViaKeyring(ctx)
+		verr := u.hooks.verify(pp)
+		if verr == nil {
+			return pp, nil
 		}
-		// Cached. Silent path.
-		return pp, nil
+		wipe(pp)
+		return u.replaceRejected(ctx, verr)
 
 	case errors.Is(err, oskeyring.ErrNotFound):
-		// Keyring is reachable but has no entry yet. Prompt once,
-		// store it for next time, return it.
 		return u.bootstrapViaKeyring(ctx)
 
 	default:
-		// Other keyring errors (no provider, dbus broken, etc.) ->
-		// prompt-only fallback with a single hint.
 		if errors.Is(err, oskeyring.ErrUnresponsive) {
 			printKeyringUnresponsiveOnce(u.service, err)
 			pp, perr := u.prompt(ctx)
@@ -73,6 +68,29 @@ func (u *autoUnlocker) Passphrase(ctx context.Context) ([]byte, error) {
 	}
 }
 
+// replaceRejected handles a saved passphrase that does not decrypt the
+// identity. Asking is the only way forward; with nobody to ask, the
+// error names the entry and the entry stays.
+func (u *autoUnlocker) replaceRejected(ctx context.Context, verr error) ([]byte, error) {
+	fmt.Fprintf(os.Stderr, "[hush] the passphrase saved for %q does not unlock the identity (%v); asking instead, and leaving the saved one in place unless the answer unlocks it.\n", u.service, verr)
+	pp, perr := u.prompt(ctx)
+	if perr != nil {
+		return nil, fmt.Errorf("%w (service=%q account=%q): %w; it was left in place, and asking instead failed: %w",
+			ErrSavedPassphraseRejected, u.service, u.account, verr, perr)
+	}
+	if err := u.hooks.verify(pp); err != nil {
+		wipe(pp)
+		return nil, fmt.Errorf("%w (service=%q account=%q), and the passphrase given instead does not unlock it either: %w",
+			ErrSavedPassphraseRejected, u.service, u.account, err)
+	}
+	if err := oskeyring.Set(u.service, u.account, string(pp)); err != nil {
+		fmt.Fprintf(os.Stderr, "[hush] warning: couldn't replace the saved passphrase (%v). You'll be asked again next startup.\n", err)
+		return pp, nil
+	}
+	fmt.Fprintln(os.Stderr, "[hush] replaced the saved passphrase with the one that unlocks the identity.")
+	return pp, nil
+}
+
 func (u *autoUnlocker) prompt(ctx context.Context) ([]byte, error) {
 	if u.hooks.Prompt != nil {
 		return u.hooks.Prompt(ctx)
@@ -82,8 +100,7 @@ func (u *autoUnlocker) prompt(ctx context.Context) ([]byte, error) {
 
 // bootstrapViaKeyring prompts the user for a passphrase, verifies it
 // against the identity, stores it in the keyring, and returns it. Used
-// on first-run when the keyring is reachable but empty, and after a
-// stale entry has been invalidated. An unverified passphrase is never
+// on first run, when the keyring is reachable but empty. An unverified passphrase is never
 // persisted: a stray byte read off an unattended terminal must not
 // clobber a good entry.
 func (u *autoUnlocker) bootstrapViaKeyring(ctx context.Context) ([]byte, error) {

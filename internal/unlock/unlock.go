@@ -17,7 +17,9 @@ package unlock
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
 	"github.com/jack-work/hush/config"
 )
@@ -49,8 +51,8 @@ type Hooks struct {
 	// Verify, when non-nil, must return nil iff pp decrypts the
 	// identity. Backends that cache (keyring, auto) call it before
 	// trusting or persisting a passphrase: auto never stores an
-	// unverified one, and invalidates + re-prompts when a cached one
-	// stops verifying instead of failing silently on every startup.
+	// unverified one, and when a cached one stops verifying it asks,
+	// replacing the entry only with an answer that verifies.
 	//
 	// The hook is handed a private copy and may consume it. That is
 	// not a courtesy: identity.Unlock — the canonical implementation —
@@ -60,7 +62,18 @@ type Hooks struct {
 	// Prompt, when non-nil, replaces the built-in TTY prompt so the
 	// consuming application can own the passphrase UX.
 	Prompt func(ctx context.Context) ([]byte, error)
+	// IdentityFile, when set, must be readable before a keyring backend
+	// reads the keyring: a passphrase has nothing to unlock without it.
+	IdentityFile string
 }
+
+// ErrIdentityUnreadable means the keyring was not consulted because the
+// identity it would unlock cannot be read.
+var ErrIdentityUnreadable = errors.New("identity not readable; the keyring was not consulted")
+
+// ErrSavedPassphraseRejected means a passphrase saved in the keyring
+// does not decrypt the identity. The entry is never deleted for it.
+var ErrSavedPassphraseRejected = errors.New("the passphrase saved in the keyring does not unlock the identity")
 
 // New constructs an Unlocker from the unlock section of the resolved
 // hush config. An empty Method is treated as "passphrase" (TTY prompt),
@@ -95,6 +108,17 @@ func New(cfg config.UnlockConfig, hooks Hooks) (Unlocker, error) {
 	default:
 		return nil, fmt.Errorf("unknown unlock method %q (valid: auto, passphrase, keyring, exec, file)", cfg.Method)
 	}
+}
+
+func (h Hooks) identityReadable() error {
+	if h.IdentityFile == "" {
+		return nil
+	}
+	f, err := os.Open(h.IdentityFile)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrIdentityUnreadable, err)
+	}
+	return f.Close()
 }
 
 // verify runs the Verify hook against a private copy of pp, so a

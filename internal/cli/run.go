@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -16,7 +18,7 @@ import (
 	"github.com/jack-work/hush/internal/daemon"
 	"github.com/jack-work/hush/internal/identity"
 	"github.com/jack-work/hush/internal/singleton"
-	"strings"
+	"github.com/jack-work/hush/internal/unlock"
 )
 
 func runCmd(cmd *cobra.Command, args []string) error {
@@ -200,6 +202,14 @@ func spawnDaemonWithID(id *identity.DecryptedIdentity, ttl time.Duration) error 
 // passphrase and fails identically, and it never named the source the
 // passphrase actually came from. Empty means "no special guidance".
 func unlockHint(err error) string {
+	if errors.Is(err, unlock.ErrIdentityUnreadable) {
+		return fmt.Sprintf("hush looked for the identity at %s (config dir %s).\nCreate one with `hush init`, or point HUSH_CONFIG_DIR at the right place.",
+			cfg.IdentityFile, cfg.ConfigDir)
+	}
+	if errors.Is(err, unlock.ErrSavedPassphraseRejected) {
+		return fmt.Sprintf("The keyring entry (service %q, account %q) was left as it is.\nReplace it with `hush keyring set`, or run any hush command from a terminal and type the right passphrase.",
+			cfg.Unlock.Keyring.Service, cfg.Unlock.Keyring.Account)
+	}
 	if !strings.Contains(err.Error(), "incorrect passphrase") {
 		return ""
 	}

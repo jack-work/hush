@@ -207,6 +207,7 @@ func promptAndUnlock(ctx context.Context, identityFile string) (*identity.Decryp
 	// caching backends from trusting or persisting a passphrase that
 	// doesn't decrypt the identity.
 	u, err := unlock.New(cfg.Unlock, unlock.Hooks{
+		IdentityFile: identityFile,
 		Verify: func(pp []byte) error {
 			id, err := identity.Unlock(identityFile, pp)
 			if err == nil {

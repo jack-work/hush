@@ -518,7 +518,7 @@ func (h *Hush) startEmbedded() error {
 		// Returning user: resolve via the configured unlock backend.
 		// Verify gates keyring persistence on actual decryption, and
 		// PromptPassphrase keeps the consumer in charge of any prompt.
-		hooks := unlock.Hooks{Verify: h.VerifyPassphrase}
+		hooks := unlock.Hooks{Verify: h.VerifyPassphrase, IdentityFile: h.cfg.IdentityFile}
 		if h.opts.PromptPassphrase != nil {
 			hooks.Prompt = func(context.Context) ([]byte, error) {
 				return h.opts.PromptPassphrase()

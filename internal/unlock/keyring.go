@@ -36,6 +36,9 @@ func (u *keyringUnlocker) Passphrase(_ context.Context) ([]byte, error) {
 	if u.account == "" {
 		return nil, fmt.Errorf("unlock method 'keyring' requires unlock.keyring.account")
 	}
+	if err := u.hooks.identityReadable(); err != nil {
+		return nil, err
+	}
 	v, err := oskeyring.Get(u.service, u.account)
 	if err != nil {
 		if errors.Is(err, oskeyring.ErrNotFound) {

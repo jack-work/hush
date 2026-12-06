@@ -118,7 +118,7 @@ func IssueNode(inter crypto.Signer, interCert *x509.Certificate, td, node string
 	if err != nil {
 		return nil, err
 	}
-	return issueLeaf(inter, interCert, id, pub, now, ttl)
+	return issueLeaf(inter, interCert, id, pub, now, ClampTTL(ttl, NodeTTL, MinNodeTTL, MaxNodeTTL))
 }
 
 func IssueX509SVID(inter crypto.Signer, interCert *x509.Certificate, id spiffeid.ID, pub crypto.PublicKey, now time.Time, ttl time.Duration) (*x509.Certificate, error) {

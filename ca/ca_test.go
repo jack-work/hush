@@ -123,6 +123,25 @@ func TestAnSVIDVerifiesAgainstTheBundleWithItsIdentity(t *testing.T) {
 	}
 }
 
+func TestNodeLeafLifetimeFollowsTheContract(t *testing.T) {
+	tr := newTroupe(t, "kelliher", "spain")
+	for name, c := range map[string]struct{ asked, want time.Duration }{
+		"unset gets the default":    {0, ca.NodeTTL},
+		"negative gets the default": {-time.Hour, ca.NodeTTL},
+		"a minute is raised":        {time.Minute, ca.MinNodeTTL},
+		"inside the range":          {48 * time.Hour, 48 * time.Hour},
+		"a year is cut":             {365 * 24 * time.Hour, ca.MaxNodeTTL},
+	} {
+		leaf, err := ca.IssueNode(tr.inter, tr.interCert, "kelliher", "spain", edKey(), now, c.asked)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := leaf.NotAfter.Sub(now); got != c.want {
+			t.Errorf("%s: lives %s, want %s", name, got, c.want)
+		}
+	}
+}
+
 func TestIssuanceRefuses(t *testing.T) {
 	tr := newTroupe(t, "kelliher", "spain")
 	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)

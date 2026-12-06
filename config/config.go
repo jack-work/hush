@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,15 +55,44 @@ type UnlockConfig struct {
 }
 
 // KeyringConfig identifies the OS-keyring entry holding the hush
-// passphrase. Both fields default to "hush" / "default" so a fresh
-// `[unlock]` table with just `method = "keyring"` works out of the box.
+// passphrase. Account defaults to "default". Service defaults to "hush"
+// for the config dir under the user's home, and to "hush@<8 hex>" (a
+// hash of the config dir) for any other, so a relocated hush cannot
+// address the entry of the one in the home dir.
 //
 // HUSH_KEYRING_SERVICE overrides Service (used by dev shells to
 // namespace per-shell keyring entries, mirroring how HUSH_CONFIG_DIR
-// scopes the on-disk config).
+// scopes the on-disk config). Named records whether hush.toml or the
+// environment named the service.
 type KeyringConfig struct {
 	Service string
 	Account string
+	Named   bool
+}
+
+const homeKeyringService = "hush"
+
+// defaultKeyringService is the service for a config dir that does not
+// name one.
+func defaultKeyringService(cfgDir string) string {
+	if home := homeConfigDir(); home != "" && sameDir(home, cfgDir) {
+		return homeKeyringService
+	}
+	abs, err := filepath.Abs(cfgDir)
+	if err != nil {
+		abs = cfgDir
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(abs)))
+	return homeKeyringService + "@" + hex.EncodeToString(sum[:4])
+}
+
+func sameDir(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
 }
 
 // Directory resolution honors, in priority order:
@@ -197,17 +228,19 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 	f.TTL = "30m"
 	f.Identity = filepath.Join(cfgDir, "identity.age")
 	f.Unlock.Method = "auto"
-	f.Unlock.Keyring.Service = "hush"
 	f.Unlock.Keyring.Account = "default"
 
 	data, err := os.ReadFile(filepath.Join(cfgDir, "hush.toml"))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
+	named := false
 	if err == nil {
-		if err := toml.Unmarshal(data, &f); err != nil {
+		md, err := toml.Decode(string(data), &f)
+		if err != nil {
 			return nil, fmt.Errorf("parse config: %w", err)
 		}
+		named = md.IsDefined("unlock", "keyring", "service")
 	}
 
 	// Environment wins over the file. Only these three are honoured, which
@@ -216,6 +249,12 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 	overrideFromEnv("HUSH_TTL", &f.TTL)
 	overrideFromEnv("HUSH_IDENTITY", &f.Identity)
 	overrideFromEnv("HUSH_KEYRING_SERVICE", &f.Unlock.Keyring.Service)
+	if os.Getenv("HUSH_KEYRING_SERVICE") != "" {
+		named = true
+	}
+	if !named || f.Unlock.Keyring.Service == "" {
+		f.Unlock.Keyring.Service = defaultKeyringService(cfgDir)
+	}
 
 	ttl, err := time.ParseDuration(f.TTL)
 	if err != nil {
@@ -231,7 +270,7 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 		RuntimeDir:   rDir,
 		Unlock: UnlockConfig{
 			Method:  f.Unlock.Method,
-			Keyring: KeyringConfig(f.Unlock.Keyring),
+			Keyring: KeyringConfig{Service: f.Unlock.Keyring.Service, Account: f.Unlock.Keyring.Account, Named: named},
 			Exec:    f.Unlock.Exec,
 			File:    f.Unlock.File,
 		},

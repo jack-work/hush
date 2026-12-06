@@ -31,3 +31,13 @@ func defaultStateDir() (string, error) {
 	}
 	return filepath.Join(home, "AppData", "Local", "hush"), nil
 }
+
+// homeConfigDir is the config dir that keeps the "hush" keyring service.
+// Empty when unknown.
+var homeConfigDir = func() string {
+	d, err := defaultConfigDir()
+	if err != nil {
+		return ""
+	}
+	return d
+}

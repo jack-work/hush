@@ -148,9 +148,9 @@ func describeUnlock(u config.UnlockConfig) string {
 	switch method {
 	case "passphrase":
 		return "passphrase (TTY prompt)"
-	case "keyring":
-		return fmt.Sprintf("keyring (service=%q account=%q)",
-			u.Keyring.Service, u.Keyring.Account)
+	case "keyring", "auto":
+		return fmt.Sprintf("%s (service=%q account=%q)",
+			method, u.Keyring.Service, u.Keyring.Account)
 	case "exec":
 		if len(u.Exec) == 0 {
 			return "exec (argv not set — misconfigured)"

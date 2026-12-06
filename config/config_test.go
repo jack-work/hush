@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 )
@@ -16,9 +17,18 @@ func write(t *testing.T, dir, content string) string {
 	return dir
 }
 
+// asHome makes dir the config dir under the user's home for one test.
+func asHome(t *testing.T, dir string) {
+	t.Helper()
+	prev := homeConfigDir
+	homeConfigDir = func() string { return dir }
+	t.Cleanup(func() { homeConfigDir = prev })
+}
+
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("HUSH_KEYRING_SERVICE", "")
 	dir := t.TempDir()
+	asHome(t, dir)
 	cfg, err := loadFromDirs(dir, dir, dir)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -48,6 +58,7 @@ ttl = "168h"
 method = "exec"
 exec = ["pass", "show", "hush/passphrase"]
 `)
+	asHome(t, dir)
 	cfg, err := loadFromDirs(dir, dir, dir)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -152,5 +163,69 @@ file = "/home/someone/.config/hush/passphrase"
 	}
 	if want := "/home/someone/.config/hush/passphrase"; cfg.Unlock.File != want {
 		t.Errorf("file = %q, want %q", cfg.Unlock.File, want)
+	}
+}
+
+// 12-06: a test pointed HUSH_CONFIG_DIR at a temp dir with no hush.toml,
+// resolved the service "hush", and deleted the owner's entry. A config
+// dir other than the home one must not name the home entry by default.
+func TestARelocatedConfigDirGetsItsOwnKeyringService(t *testing.T) {
+	t.Setenv("HUSH_KEYRING_SERVICE", "")
+	home, elsewhere := t.TempDir(), t.TempDir()
+	asHome(t, home)
+
+	cfg, err := loadFromDirs(elsewhere, elsewhere, elsewhere)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := cfg.Unlock.Keyring.Service
+	if !regexp.MustCompile(`^hush@[0-9a-f]{8}$`).MatchString(svc) {
+		t.Fatalf("relocated service = %q, want hush@<8 hex>", svc)
+	}
+	if cfg.Unlock.Keyring.Named {
+		t.Fatal("a defaulted service reports itself as named")
+	}
+
+	again, _ := loadFromDirs(elsewhere, elsewhere, elsewhere)
+	if again.Unlock.Keyring.Service != svc {
+		t.Fatalf("the same dir resolved %q then %q", svc, again.Unlock.Keyring.Service)
+	}
+	other := t.TempDir()
+	third, _ := loadFromDirs(other, other, other)
+	if third.Unlock.Keyring.Service == svc {
+		t.Fatalf("two relocated dirs share %q", svc)
+	}
+
+	atHome, _ := loadFromDirs(home, home, home)
+	if atHome.Unlock.Keyring.Service != "hush" {
+		t.Fatalf("home config dir service = %q, want hush", atHome.Unlock.Keyring.Service)
+	}
+}
+
+func TestAnUnknownHomeCountsAsRelocated(t *testing.T) {
+	t.Setenv("HUSH_KEYRING_SERVICE", "")
+	asHome(t, "")
+	dir := t.TempDir()
+	cfg, _ := loadFromDirs(dir, dir, dir)
+	if cfg.Unlock.Keyring.Service == "hush" {
+		t.Fatal("with no known home, a config dir resolved the home service")
+	}
+}
+
+func TestANamedServiceIsKeptWherever(t *testing.T) {
+	asHome(t, t.TempDir())
+
+	t.Setenv("HUSH_KEYRING_SERVICE", "")
+	dir := write(t, t.TempDir(), "[unlock.keyring]\nservice = \"hush\"\n")
+	cfg, _ := loadFromDirs(dir, dir, dir)
+	if cfg.Unlock.Keyring.Service != "hush" || !cfg.Unlock.Keyring.Named {
+		t.Fatalf("file-named service = %+v, want hush, named", cfg.Unlock.Keyring)
+	}
+
+	t.Setenv("HUSH_KEYRING_SERVICE", "hush-dev-shell")
+	bare := t.TempDir()
+	cfg, _ = loadFromDirs(bare, bare, bare)
+	if cfg.Unlock.Keyring.Service != "hush-dev-shell" || !cfg.Unlock.Keyring.Named {
+		t.Fatalf("env-named service = %+v, want hush-dev-shell, named", cfg.Unlock.Keyring)
 	}
 }

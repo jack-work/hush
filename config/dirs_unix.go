@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 )
 
@@ -26,4 +27,15 @@ func defaultStateDir() (string, error) {
 		return "", fmt.Errorf("resolve state dir: %w", err)
 	}
 	return filepath.Join(home, ".local", "state", "hush"), nil
+}
+
+// homeConfigDir is <passwd home>/.config/hush: the config dir that keeps
+// the "hush" keyring service. It reads the account database, not $HOME,
+// so a relocated HOME is a relocated hush. Empty when unknown.
+var homeConfigDir = func() string {
+	u, err := user.Current()
+	if err != nil || u.HomeDir == "" {
+		return ""
+	}
+	return filepath.Join(u.HomeDir, ".config", "hush")
 }

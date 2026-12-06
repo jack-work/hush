@@ -32,9 +32,11 @@ Manager on Windows) can hold the hush passphrase so the agent unlocks
 silently from a desktop session. Use these subcommands to seed and
 inspect that entry.
 
-The (service, account) pair comes from [unlock.keyring] in hush.toml
-(defaults: hush / default). HUSH_KEYRING_SERVICE overrides the service
-for dev shells.`,
+The (service, account) pair comes from [unlock.keyring] in hush.toml.
+The account defaults to "default". The service defaults to "hush" for
+the config dir in your home and to "hush@<hash of the dir>" for any
+other, so a relocated config cannot reach the home entry.
+HUSH_KEYRING_SERVICE overrides the service for dev shells.`,
 }
 
 var keyringSetCmd = &cobra.Command{

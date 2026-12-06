@@ -391,10 +391,10 @@ func (h *Hush) setupEmbedded() error {
 	}
 
 	// In embedded mode, each consumer has its own identity and its own
-	// keyring entry. If the user hasn't customized the keyring service,
+	// keyring entry. If the user hasn't named the keyring service,
 	// scope it to the AppName so figaro's keyring entry doesn't trample
 	// gws's (and vice versa). User-supplied non-default values win.
-	if cfg.Unlock.Keyring.Service == "" || cfg.Unlock.Keyring.Service == "hush" {
+	if !cfg.Unlock.Keyring.Named || cfg.Unlock.Keyring.Service == "hush" {
 		cfg.Unlock.Keyring.Service = h.opts.AppName
 	}
 

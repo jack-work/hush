@@ -155,7 +155,7 @@ func listCommands() []commandEntry {
 func describeUnlock(u config.UnlockConfig) string {
 	method := u.Method
 	if method == "" {
-		method = "passphrase"
+		method = "auto"
 	}
 	switch method {
 	case "passphrase":

@@ -30,7 +30,10 @@ type Agent struct {
 	listener   net.Listener
 	closing    bool
 	ttl        time.Duration
+	maxLife    time.Duration
 	deadline   time.Time
+	idleUntil  time.Time
+	renewed    chan struct{}
 	runtimeDir string
 	stateDir   string
 	oauth      *oauth.Manager
@@ -61,6 +64,7 @@ func New(id *identity.DecryptedIdentity, ttl time.Duration, runtimeDir, stateDir
 		runtimeDir: runtimeDir,
 		stateDir:   stateDir,
 		log:        logger,
+		renewed:    make(chan struct{}, 1),
 	}
 	if rec := firstX25519Recipient(id.Identities); rec != nil {
 		a.oauth = oauth.NewManager(stateDir, id.Identities, rec, logger)
@@ -68,6 +72,58 @@ func New(id *identity.DecryptedIdentity, ttl time.Duration, runtimeDir, stateDir
 		logger.Printf("warning: no X25519 identity available; OAuth credential management disabled")
 	}
 	return a
+}
+
+func (a *Agent) SetMaxLifetime(d time.Duration) {
+	a.maxLife = d
+}
+
+func (a *Agent) lifetime() time.Duration {
+	if a.maxLife < a.ttl {
+		return a.ttl
+	}
+	return a.maxLife
+}
+
+func (a *Agent) renew() {
+	a.mu.Lock()
+	until := time.Now().Add(a.ttl)
+	if until.After(a.deadline) {
+		until = a.deadline
+	}
+	a.idleUntil = until
+	a.mu.Unlock()
+	select {
+	case a.renewed <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Agent) expiry() (idle, hard time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.idleUntil, a.deadline
+}
+
+func (a *Agent) watchLifetime(stop <-chan struct{}) {
+	for {
+		idle, _ := a.expiry()
+		wait := time.Until(idle)
+		if wait <= 0 {
+			a.log.Printf("TTL expired, shutting down")
+			a.closeListener()
+			return
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-a.renewed:
+			t.Stop()
+		case <-stop:
+			t.Stop()
+			return
+		}
+	}
 }
 
 // Run starts the agent: takes the single-instance lock, listens on the
@@ -116,8 +172,10 @@ func (a *Agent) Run() (result error) {
 		}
 	}
 
-	a.deadline = time.Now().Add(a.ttl)
+	now := time.Now()
 	a.mu.Lock()
+	a.deadline = now.Add(a.lifetime())
+	a.idleUntil = now.Add(a.ttl)
 	a.listener = ln
 	closing := a.closing
 	a.mu.Unlock()
@@ -126,14 +184,12 @@ func (a *Agent) Run() (result error) {
 		return nil
 	}
 
-	a.log.Printf("agent started, pid=%d, ttl=%s, deadline=%s",
-		os.Getpid(), a.ttl, a.deadline.Format(time.RFC3339))
+	a.log.Printf("agent started, pid=%d, ttl=%s, max=%s, deadline=%s",
+		os.Getpid(), a.ttl, a.lifetime(), a.deadline.Format(time.RFC3339))
 
-	ttlTimer := time.AfterFunc(a.ttl, func() {
-		a.log.Printf("TTL expired, shutting down")
-		a.closeListener()
-	})
-	defer ttlTimer.Stop()
+	stopLife := make(chan struct{})
+	defer close(stopLife)
+	go a.watchLifetime(stopLife)
 
 	sigCh := make(chan os.Signal, 1)
 	stopSig := make(chan struct{})
@@ -275,6 +331,10 @@ func (a *Agent) handleConn(conn net.Conn) {
 		resp = errResponse(fmt.Sprintf("unknown op: %q", req.Op))
 	}
 
+	if renewsLife(req.Op) {
+		a.renew()
+	}
+
 	conn.Write(resp)
 	conn.Write([]byte("\n"))
 
@@ -286,6 +346,14 @@ func (a *Agent) handleConn(conn net.Conn) {
 	if req.Op == "shutdown" {
 		a.closeListener()
 	}
+}
+
+func renewsLife(op string) bool {
+	switch op {
+	case "decrypt", "encrypt", "oauth_register", "oauth_get", "oauth_refresh", "oauth_delete", "oauth_list":
+		return true
+	}
+	return false
 }
 
 func (a *Agent) handleDecrypt(req Request) []byte {
@@ -449,11 +517,16 @@ func (a *Agent) handleVersion() []byte {
 }
 
 func (a *Agent) handleStatus() []byte {
-	remaining := time.Until(a.deadline).Truncate(time.Second)
-	if remaining < 0 {
-		remaining = 0
+	idle, hard := a.expiry()
+	return okResponse(Response{TTLRemaining: untilNow(idle).String(), MaxRemaining: untilNow(hard).String()})
+}
+
+func untilNow(t time.Time) time.Duration {
+	d := time.Until(t).Truncate(time.Second)
+	if d < 0 {
+		return 0
 	}
-	return okResponse(Response{TTLRemaining: remaining.String()})
+	return d
 }
 
 // handleShutdown acknowledges a graceful-stop request. The actual

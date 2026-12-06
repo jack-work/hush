@@ -229,3 +229,32 @@ func TestANamedServiceIsKeptWherever(t *testing.T) {
 		t.Fatalf("env-named service = %+v, want hush-dev-shell, named", cfg.Unlock.Keyring)
 	}
 }
+
+func TestMaxTTLFromFileAndEnv(t *testing.T) {
+	t.Setenv("HUSH_MAX_TTL", "")
+	dir := write(t, t.TempDir(), "ttl = \"30m\"\nmax_ttl = \"24h\"\n")
+	cfg, err := loadFromDirs(dir, dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxTTL != 24*time.Hour {
+		t.Errorf("max_ttl = %s, want 24h from the file", cfg.MaxTTL)
+	}
+	t.Setenv("HUSH_MAX_TTL", "2h")
+	if cfg, err = loadFromDirs(dir, dir, dir); err != nil || cfg.MaxTTL != 2*time.Hour {
+		t.Errorf("max_ttl = %v, %v; want 2h from the env", cfg, err)
+	}
+}
+
+func TestMaxTTLUnsetIsZeroSoTheTTLStaysAHardLifetime(t *testing.T) {
+	t.Setenv("HUSH_MAX_TTL", "")
+	dir := write(t, t.TempDir(), "ttl = \"30m\"\n")
+	cfg, err := loadFromDirs(dir, dir, dir)
+	if err != nil || cfg.MaxTTL != 0 {
+		t.Fatalf("max_ttl = %v, %v; want 0", cfg, err)
+	}
+	t.Setenv("HUSH_MAX_TTL", "soon")
+	if _, err := loadFromDirs(dir, dir, dir); err == nil {
+		t.Fatal("an unparseable max_ttl was accepted")
+	}
+}

@@ -187,7 +187,7 @@ func RunAgentChild() error {
 		}
 	}
 
-	return agent.RunChildFromPipe(cfg.TTL, cfg.RuntimeDir, cfg.StateDir, logger)
+	return agent.RunChildFromPipe(cfg.TTL, cfg.MaxTTL, cfg.RuntimeDir, cfg.StateDir, logger)
 }
 
 // New creates a managed hush instance. Behavior depends on Options.Mode:

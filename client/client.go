@@ -116,6 +116,17 @@ func (c *Client) Status() (string, error) {
 	return resp.TTLRemaining, nil
 }
 
+func (c *Client) Lifetime() (idle, max string, err error) {
+	resp, err := c.rpc(agent.Request{Op: "status"})
+	if err != nil {
+		return "", "", err
+	}
+	if !resp.OK {
+		return "", "", fmt.Errorf("agent error: %s", resp.Error)
+	}
+	return resp.TTLRemaining, resp.MaxRemaining, nil
+}
+
 // Version returns the version of the running agent.
 func (c *Client) Version() (string, error) {
 	resp, err := c.rpc(agent.Request{Op: "version"})

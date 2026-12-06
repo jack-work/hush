@@ -43,7 +43,7 @@ func SpawnDaemon(exe string, args []string, env []string, id *identity.Decrypted
 //
 // This is intended to be called from the consuming application's main()
 // when it detects SpawnEnvVar is set.
-func RunChildFromPipe(ttl time.Duration, runtimeDir, stateDir string, logger *log.Logger) error {
+func RunChildFromPipe(ttl, maxTTL time.Duration, runtimeDir, stateDir string, logger *log.Logger) error {
 	raw, err := daemon.ReadIdentity()
 	if err != nil {
 		return err
@@ -55,6 +55,7 @@ func RunChildFromPipe(ttl time.Duration, runtimeDir, stateDir string, logger *lo
 	}
 
 	ag := New(id, ttl, runtimeDir, stateDir, logger)
+	ag.SetMaxLifetime(maxTTL)
 	return ag.Run()
 }
 

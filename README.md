@@ -108,7 +108,7 @@ signing in, status and moving a host off the old `services.hush-cred` name: [doc
 |---|---|
 | `hush init` | generate your identity |
 | `hush reset` | passphrase lost: delete the identity AND everything sealed to it, then init again |
-| `hush up [-d] [--ttl 1h]` / `hush down` | start the agent / zero the key, lights out |
+| `hush up [-d] [--ttl 1h] [--max-ttl 24h]` / `hush down` | start the agent / zero the key, lights out |
 | `hush <name> [args...]` | decrypt, template, execute, forget |
 | `hush secret new <name>` | scaffold a command and its first secret |
 | `hush secret encrypt <str>` / `decrypt <str>` | one value, in or out |
@@ -158,6 +158,7 @@ services.hush-agent.enable = true;
 
 ```toml
 ttl = "168h"
+max_ttl = "720h"            # work renews ttl up to this; unset, ttl is a hard lifetime
 
 [unlock]
 method = "keyring"          # or "passphrase" (TTY), "exec", "file", "auto"
@@ -175,7 +176,7 @@ account = "default"
 # file = "/home/you/.config/hush/passphrase"
 ```
 
-priority: flags, then env (`HUSH_TTL`, `HUSH_IDENTITY`, `HUSH_CONFIG_DIR` / `HUSH_STATE_DIR` / `HUSH_RUNTIME_DIR`), then config, then XDG defaults. your word is final. the `HUSH_*` directory overrides let dev shells and embedded callers pin every singleton without colliding with your real one.
+priority: flags, then env (`HUSH_TTL`, `HUSH_MAX_TTL`, `HUSH_IDENTITY`, `HUSH_CONFIG_DIR` / `HUSH_STATE_DIR` / `HUSH_RUNTIME_DIR`), then config, then XDG defaults. your word is final. the `HUSH_*` directory overrides let dev shells and embedded callers pin every singleton without colliding with your real one.
 
 the agent I start in the background leads its own session and writes its stderr to `agent.log` in my state dir. where a systemd user manager answers from a directory you own alone, I also move it into a transient scope of its own, `hush-agent-<instance>-<pid>.scope`, so the unit that started it doesn't take it down when it ends. `HUSH_NO_AGENT_SCOPE=1` keeps it in its spawner's cgroup; tests set it.
 
@@ -195,7 +196,7 @@ everything else is `internal/`. if you can't import it, you weren't meant to.
 
 ## the rules I keep
 
-identity stored as `[]byte`, zeroed on every exit path. passphrase buffer zeroed after use. sockets are `0600`. hard exit on TTL: I don't trust clients to tell me when to quit. daemon key transfer over `os.Pipe`, alive for a fraction of a second. refresh tokens encrypted on disk like everything else; access tokens live in memory. no path in me writes a decrypted secret to a temp file.
+identity stored as `[]byte`, zeroed on every exit path. passphrase buffer zeroed after use. sockets are `0600`. hard exit on TTL: I don't trust clients to tell me when to quit. set `max_ttl` and real work (decrypt, encrypt, oauth) renews the ttl up to that cap; status pings never do. daemon key transfer over `os.Pipe`, alive for a fraction of a second. refresh tokens encrypted on disk like everything else; access tokens live in memory. no path in me writes a decrypted secret to a temp file.
 
 one of me at a time: exclusive `flock` on `agent.pid` for the agent, a state lock for the minter, held for life, and the kernel lets go when I do. if my refresh token gets rotated out from under me, I take the newer one off disk and carry on; if a rotation goes missing, I try its predecessor once before asking you to sign in again.
 

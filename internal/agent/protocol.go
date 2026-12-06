@@ -50,6 +50,7 @@ type Response struct {
 
 	Values       map[string]string `json:"values,omitempty"`        // decrypt/encrypt
 	TTLRemaining string            `json:"ttl_remaining,omitempty"` // status
+	MaxRemaining string            `json:"max_remaining,omitempty"` // status
 	Version      string            `json:"version,omitempty"`       // version
 	// Grants are the minting strategies this agent understands. An AGENT
 	// OUTLIVES THE BINARY THAT SPAWNED IT: an embedded agent keeps serving

@@ -24,11 +24,13 @@ const agentChildEnv = "HUSH_AGENT_CHILD"
 var (
 	flagDaemon bool
 	flagTTL    string
+	flagMaxTTL string
 )
 
 func init() {
 	upCmd.Flags().BoolVarP(&flagDaemon, "daemon", "d", false, "run agent in background")
 	upCmd.Flags().StringVar(&flagTTL, "ttl", "", "override TTL (e.g. 1h, 15m)")
+	upCmd.Flags().StringVar(&flagMaxTTL, "max-ttl", "", "cap on how long work may keep renewing the TTL (default: the TTL)")
 	rootCmd.AddCommand(upCmd)
 }
 
@@ -87,10 +89,18 @@ func runUpBody(cmd *cobra.Command, args []string, activated bool) error {
 		}
 		ttl = d
 	}
+	maxTTL := cfg.MaxTTL
+	if flagMaxTTL != "" {
+		d, err := time.ParseDuration(flagMaxTTL)
+		if err != nil {
+			return fmt.Errorf("parse --max-ttl: %w", err)
+		}
+		maxTTL = d
+	}
 
 	// If we're the re-exec'd child, read identity from pipe and run.
 	if os.Getenv(agentChildEnv) == "1" {
-		return runChild(ttl)
+		return runChild(ttl, maxTTL)
 	}
 
 	// Nothing to start if the socket is already listening — and on a box
@@ -161,6 +171,7 @@ func runUpBody(cmd *cobra.Command, args []string, activated bool) error {
 	defer logFile.Close()
 
 	ag := agent.New(id, ttl, cfg.RuntimeDir, cfg.StateDir, logger)
+	ag.SetMaxLifetime(maxTTL)
 	return ag.Run()
 }
 
@@ -255,6 +266,9 @@ func spawnDaemon(id *identity.DecryptedIdentity, ttl time.Duration) error {
 	if flagTTL != "" {
 		childArgs = append(childArgs, "--ttl", flagTTL)
 	}
+	if flagMaxTTL != "" {
+		childArgs = append(childArgs, "--max-ttl", flagMaxTTL)
+	}
 
 	if _, err := daemon.Spawn(exe, childArgs, nil, id, agentPlacement()); err != nil {
 		return err
@@ -273,7 +287,7 @@ func spawnDaemon(id *identity.DecryptedIdentity, ttl time.Duration) error {
 
 // runChild is the entry point for the re-exec'd daemon child.
 // It receives the identity from the parent via the platform handoff.
-func runChild(ttl time.Duration) error {
+func runChild(ttl, maxTTL time.Duration) error {
 	raw, err := daemon.ReadIdentity()
 	if err != nil {
 		return err
@@ -291,6 +305,7 @@ func runChild(ttl time.Duration) error {
 	defer logFile.Close()
 
 	ag := agent.New(id, ttl, cfg.RuntimeDir, cfg.StateDir, logger)
+	ag.SetMaxLifetime(maxTTL)
 	return ag.Run()
 }
 

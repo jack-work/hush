@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -47,6 +48,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	fmt.Printf("  runtime dir:  %s\n", cfg.RuntimeDir)
 	fmt.Printf("  state dir:    %s\n", cfg.StateDir)
 	fmt.Printf("  default ttl:  %s\n", cfg.TTL)
+	fmt.Printf("  max ttl:      %s\n", describeMaxTTL(cfg.TTL, cfg.MaxTTL))
 	fmt.Printf("  unlock:       %s\n", describeUnlock(cfg.Unlock))
 
 	// Identity.
@@ -77,8 +79,11 @@ func runStatus(cmd *cobra.Command, args []string) error {
 
 	// Agent.
 	fmt.Println()
-	ttl, err := c.Status()
+	ttl, max, err := c.Lifetime()
 	if err == nil {
+		if max != "" {
+			ttl += ", cap " + max
+		}
 		pidData, _ := os.ReadFile(filepath.Join(cfg.RuntimeDir, "agent.pid"))
 		agentVer := "unknown"
 		if v, verr := c.Version(); verr == nil {
@@ -91,6 +96,13 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+func describeMaxTTL(ttl, max time.Duration) string {
+	if max <= ttl {
+		return fmt.Sprintf("%s (the ttl: work does not renew it)", ttl)
+	}
+	return fmt.Sprintf("%s (work renews the ttl up to this)", max)
 }
 
 // commandEntry is one directory under commands/, and what it actually

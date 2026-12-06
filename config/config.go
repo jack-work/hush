@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	TTL          time.Duration
+	MaxTTL       time.Duration
 	IdentityFile string
 	ConfigDir    string
 	CommandsDir  string
@@ -197,6 +198,7 @@ func Load() (*Config, error) {
 // absent keeps its default.
 type fileConfig struct {
 	TTL      string `toml:"ttl"`
+	MaxTTL   string `toml:"max_ttl"`
 	Identity string `toml:"identity"`
 	Unlock   struct {
 		Method  string   `toml:"method"`
@@ -243,10 +245,8 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 		named = md.IsDefined("unlock", "keyring", "service")
 	}
 
-	// Environment wins over the file. Only these three are honoured, which
-	// is what viper's AutomaticEnv actually managed: dotted keys never
-	// bound without a key replacer, so HUSH_UNLOCK_METHOD never worked.
 	overrideFromEnv("HUSH_TTL", &f.TTL)
+	overrideFromEnv("HUSH_MAX_TTL", &f.MaxTTL)
 	overrideFromEnv("HUSH_IDENTITY", &f.Identity)
 	overrideFromEnv("HUSH_KEYRING_SERVICE", &f.Unlock.Keyring.Service)
 	if os.Getenv("HUSH_KEYRING_SERVICE") != "" {
@@ -260,9 +260,16 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse ttl: %w", err)
 	}
+	var maxTTL time.Duration
+	if f.MaxTTL != "" {
+		if maxTTL, err = time.ParseDuration(f.MaxTTL); err != nil {
+			return nil, fmt.Errorf("parse max_ttl: %w", err)
+		}
+	}
 
 	return &Config{
 		TTL:          ttl,
+		MaxTTL:       maxTTL,
 		IdentityFile: f.Identity,
 		ConfigDir:    cfgDir,
 		CommandsDir:  filepath.Join(cfgDir, "commands"),

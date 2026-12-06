@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/jack-work/hush/internal/identity"
 	"github.com/jack-work/hush/internal/oskeyring"
 )
 
@@ -76,7 +77,12 @@ var keyringSetCmd = &cobra.Command{
 		for i := range second {
 			second[i] = 0
 		}
-
+		if err := passphraseUnlocksIdentity(first); err != nil {
+			for i := range first {
+				first[i] = 0
+			}
+			return fmt.Errorf("not stored: that passphrase does not unlock %s: %w", cfg.IdentityFile, err)
+		}
 		if err := oskeyring.Set(svc, acct, string(first)); err != nil {
 			return fmt.Errorf("keyring set (service=%q account=%q): %w", svc, acct, err)
 		}
@@ -135,4 +141,17 @@ var keyringClearCmd = &cobra.Command{
 		fmt.Fprintf(os.Stderr, "Cleared keyring entry (service=%q, account=%q).\n", svc, acct)
 		return nil
 	},
+}
+
+func passphraseUnlocksIdentity(pp []byte) error {
+	cp := append([]byte(nil), pp...)
+	id, err := identity.Unlock(cfg.IdentityFile, cp)
+	for i := range cp {
+		cp[i] = 0
+	}
+	if err != nil {
+		return err
+	}
+	id.Zero()
+	return nil
 }

@@ -1,0 +1,41 @@
+package cli
+
+import (
+	"path/filepath"
+	"testing"
+
+	"filippo.io/age"
+
+	"github.com/jack-work/hush/config"
+	"github.com/jack-work/hush/internal/identity"
+)
+
+func TestKeyringSetChecksThePassphraseAgainstTheIdentity(t *testing.T) {
+	key, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "identity.age")
+	if err := identity.EncryptToFile([]byte(key.String()+"\n"), path, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	saved := cfg
+	t.Cleanup(func() { cfg = saved })
+	cfg = &config.Config{IdentityFile: path}
+
+	right := []byte("correct horse battery")
+	if err := passphraseUnlocksIdentity(right); err != nil {
+		t.Fatalf("the right passphrase was refused: %v", err)
+	}
+	if string(right) != "correct horse battery" {
+		t.Fatal("checking the passphrase wiped the caller's copy, which keyring set still has to store")
+	}
+	if err := passphraseUnlocksIdentity([]byte("correct horse battry")); err == nil {
+		t.Fatal("a typo was accepted and would have been stored")
+	}
+
+	cfg = &config.Config{IdentityFile: filepath.Join(t.TempDir(), "absent.age")}
+	if err := passphraseUnlocksIdentity(right); err == nil {
+		t.Fatal("a passphrase was accepted with no identity to check it against")
+	}
+}

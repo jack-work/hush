@@ -145,8 +145,8 @@ func current() (Backend, time.Duration, *flight) {
 	return backend, timeout, calls
 }
 
-type result struct {
-	value string
+type result[T any] struct {
+	value T
 	err   error
 }
 
@@ -155,30 +155,35 @@ func unresponsiveWithin(limit time.Duration) error {
 }
 
 func bounded(call func(Backend) (string, error)) (string, error) {
+	return boundedCall(call)
+}
+
+func boundedCall[T any](call func(Backend) (T, error)) (T, error) {
+	var zero T
 	b, limit, f := current()
 	if f.isStuck() {
-		return "", fmt.Errorf("%w: an earlier call is still waiting on it", ErrUnresponsive)
+		return zero, fmt.Errorf("%w: an earlier call is still waiting on it", ErrUnresponsive)
 	}
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
 	case f.slot <- struct{}{}:
 	case <-timer.C:
-		return "", unresponsiveWithin(limit)
+		return zero, unresponsiveWithin(limit)
 	}
 	f.begin()
-	done := make(chan result, 1)
+	done := make(chan result[T], 1)
 	go func() {
 		v, err := call(b)
 		f.end()
-		done <- result{v, err}
+		done <- result[T]{v, err}
 	}()
 	select {
 	case r := <-done:
 		return r.value, r.err
 	case <-timer.C:
 		f.abandon()
-		return "", unresponsiveWithin(limit)
+		return zero, unresponsiveWithin(limit)
 	}
 }
 

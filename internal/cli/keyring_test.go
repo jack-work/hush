@@ -8,6 +8,7 @@ import (
 
 	"github.com/jack-work/hush/config"
 	"github.com/jack-work/hush/internal/identity"
+	"github.com/jack-work/hush/internal/oskeyring"
 )
 
 func TestKeyringSetChecksThePassphraseAgainstTheIdentity(t *testing.T) {
@@ -37,5 +38,19 @@ func TestKeyringSetChecksThePassphraseAgainstTheIdentity(t *testing.T) {
 	cfg = &config.Config{IdentityFile: filepath.Join(t.TempDir(), "absent.age")}
 	if err := passphraseUnlocksIdentity(right); err == nil {
 		t.Fatal("a passphrase was accepted with no identity to check it against")
+	}
+}
+
+func TestKeyringCheckExitCodes(t *testing.T) {
+	want := map[oskeyring.Presence]int{
+		oskeyring.Present:     0,
+		oskeyring.Missing:     3,
+		oskeyring.Locked:      4,
+		oskeyring.Unavailable: 5,
+	}
+	for p, code := range want {
+		if got := keyringCheckExit(p); got != code {
+			t.Errorf("%s exits %d, want %d", p, got, code)
+		}
 	}
 }

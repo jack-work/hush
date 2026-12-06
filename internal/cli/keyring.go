@@ -22,6 +22,7 @@ func init() {
 	keyringCmd.AddCommand(keyringSetCmd)
 	keyringCmd.AddCommand(keyringGetCmd)
 	keyringCmd.AddCommand(keyringClearCmd)
+	keyringCmd.AddCommand(keyringCheckCmd)
 	rootCmd.AddCommand(keyringCmd)
 }
 
@@ -154,4 +155,46 @@ func passphraseUnlocksIdentity(pp []byte) error {
 	}
 	id.Zero()
 	return nil
+}
+
+const (
+	exitKeyringMissing     = 3
+	exitKeyringLocked      = 4
+	exitKeyringUnavailable = 5
+)
+
+func keyringCheckExit(p oskeyring.Presence) int {
+	switch p {
+	case oskeyring.Present:
+		return 0
+	case oskeyring.Missing:
+		return exitKeyringMissing
+	case oskeyring.Locked:
+		return exitKeyringLocked
+	default:
+		return exitKeyringUnavailable
+	}
+}
+
+var keyringCheckCmd = &cobra.Command{
+	Use:   "check",
+	Short: "Say whether the passphrase entry exists, without reading it",
+	Long: `Asks the Secret Service whether the (service, account) entry exists,
+without reading the secret and without prompting to unlock. For watchers.
+
+Exit status: 0 present, 3 missing, 4 keyring locked, 5 no usable keyring.`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		svc, acct := cfg.Unlock.Keyring.Service, cfg.Unlock.Keyring.Account
+		p, err := oskeyring.Probe(svc, acct)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "service=%q account=%q: %s (%v)\n", svc, acct, p, err)
+		} else {
+			fmt.Fprintf(os.Stderr, "service=%q account=%q: %s\n", svc, acct, p)
+		}
+		if code := keyringCheckExit(p); code != 0 {
+			os.Exit(code)
+		}
+		return nil
+	},
 }

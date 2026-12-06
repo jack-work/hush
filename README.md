@@ -115,7 +115,7 @@ signing in, status and moving a host off the old `services.hush-cred` name: [doc
 | `hush secret seal [name]` | lock up plaintext you left lying about (bare: everywhere) |
 | `hush shim install\|ls\|rm\|dir` | run brokered commands under their real names |
 | `hush oauth login\|device-login\|register\|get\|refresh\|list\|delete <name>` | tokens I keep fresh |
-| `hush keyring set\|get\|clear` | the passphrase entry backing `method = "keyring"` |
+| `hush keyring set\|get\|clear\|check` | the passphrase entry backing `method = "keyring"`; `set` checks it unlocks the identity first, `check` says whether it exists without reading it |
 | `hush install-units` | let systemd start me on demand, so nobody has to |
 | `hush doctor [--migrate]` | how each command gets its secrets, and what to change |
 | `hush status` / `hush version` | what's running, what's available, which build |

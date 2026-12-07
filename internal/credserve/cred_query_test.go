@@ -10,7 +10,7 @@ import (
 
 func TestCredRefusesAnyQueryOnEverySocket(t *testing.T) {
 	p := newPrincipalRig(t, "me", servedQueryExtra)
-	for _, sock := range []string{"legacy", "keel"} {
+	for _, sock := range []string{"legacy", "builder"} {
 		for _, q := range []string{"?narrow=%7B%7D", "?x=1", "?"} {
 			a := p.request(sock, http.MethodGet, "/cred/"+instName+q)
 			if q == "?" {
@@ -34,7 +34,7 @@ func TestCredRefusesAnyQueryOnEverySocket(t *testing.T) {
 }
 
 const servedQueryExtra = `
-[principals.keel]
+[principals.builder]
 users = ["me"]
 credentials = ["anthropic-work"]
 `

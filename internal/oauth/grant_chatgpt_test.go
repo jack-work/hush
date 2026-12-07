@@ -28,7 +28,7 @@ func chatGPTJWT(account string) string {
 	return "header." + base64.RawURLEncoding.EncodeToString(raw) + ".signature"
 }
 func chatGPTConfig() Config {
-	return Config{Name: "chatgpt-personal", Grant: GrantChatGPT, TokenURL: ChatGPTTokenURL, AuthorizeURL: ChatGPTAuthorizeURL, ClientID: ChatGPTClientID, RedirectURI: ChatGPTRedirectURI, Scopes: ChatGPTScopes}
+	return Config{Name: "chatgpt-main", Grant: GrantChatGPT, TokenURL: ChatGPTTokenURL, AuthorizeURL: ChatGPTAuthorizeURL, ClientID: ChatGPTClientID, RedirectURI: ChatGPTRedirectURI, Scopes: ChatGPTScopes}
 }
 func chatGPTSeed() Tokens {
 	return Tokens{AccessToken: chatGPTJWT("account_1"), RefreshToken: "refresh-seed", ExpiresIn: 3600, Metadata: map[string]string{"account_id": "account_1"}}
@@ -214,12 +214,12 @@ func TestChatGPTPublishedRotationSurvivesProcessCrash(t *testing.T) {
 			os.Exit(4)
 		}
 		manager := NewManager(dir, []age.Identity{key}, key.Recipient(), log.New(io.Discard, "", 0))
-		if manager.Adopt("chatgpt-personal") != nil {
+		if manager.Adopt("chatgpt-main") != nil {
 			os.Exit(5)
 		}
 		raw, _ := json.Marshal(map[string]any{"access_token": chatGPTJWT("account_1"), "refresh_token": "persisted-successor", "expires_in": 3600})
 		manager.httpClient = fakeDoer{status: 200, body: string(raw)}.client()
-		if _, err := manager.Refresh("chatgpt-personal"); err != nil {
+		if _, err := manager.Refresh("chatgpt-main"); err != nil {
 			os.Exit(6)
 		}
 		fmt.Fprintln(os.Stdout, "published")

@@ -44,7 +44,7 @@ pkgs.testers.runNixOSTest {
     imports = [ self.nixosModules.hush common.minterBase ];
     users.users.figaro = { isSystemUser = true; group = "figaro"; };
     users.groups.figaro = { };
-    users.users.jack = { isNormalUser = true; };
+    users.users.user1 = { isNormalUser = true; };
     users.users.intruder = { isSystemUser = true; group = "intruder"; extraGroups = [ "figaro" "hush" ]; };
     users.groups.intruder = { };
     users.users.outsider = { isSystemUser = true; group = "outsider"; };
@@ -53,7 +53,7 @@ pkgs.testers.runNixOSTest {
     # credUsers is left at its default, [ "figaro" ].
     services.hush = {
       enable = true;
-      dropUsers = [ "jack" ];
+      dropUsers = [ "user1" ];
       inherit recipient;
       identityFile = "/etc/hush-cred-test/identity";
       instances.anthropic-work = {
@@ -65,10 +65,10 @@ pkgs.testers.runNixOSTest {
         scopes = "user:inference";
         audit = true;
       };
-      instances.chatgpt-personal.kind = "chatgpt";
+      instances.chatgpt-main.kind = "chatgpt";
       instances.fakelabs = { kind = "static"; lease = "10m"; audit = true; exclusive = true; };
       # A principal with its own socket: outsider may read anthropic-work and fakelabs there and nothing else.
-      principals.keel = { users = [ "outsider" ]; credentials = [ "anthropic-work" "fakelabs" ]; };
+      principals.builder = { users = [ "outsider" ]; credentials = [ "anthropic-work" "fakelabs" ]; };
       # LoadCredential: lc-granted may read anthropic-work as "token" and nothing else; lc-ungranted has no grant.
       unitGrants."lc-granted.service".token = "anthropic-work";
     };
@@ -116,20 +116,20 @@ pkgs.testers.runNixOSTest {
     def sign_in(expires_in, *args):
         # login refuses while `cred serve` owns the state (.credential-owner.lock): stop the owner first, as an operator would.
         fake("login_expires_in", expires_in)
-        minter.succeed("systemctl stop hush-cred.socket hush-drop.socket hush-admin.socket hush-keel.socket hush-loadcredential.socket hush.service")
+        minter.succeed("systemctl stop hush-cred.socket hush-drop.socket hush-admin.socket hush-builder.socket hush-loadcredential.socket hush.service")
         print(minter.succeed("${pkgs.python3}/bin/python3 ${ptyLogin} hush " + " ".join(args)))
-        minter.succeed("systemctl start hush-cred.socket hush-drop.socket hush-admin.socket hush-keel.socket hush-loadcredential.socket")
+        minter.succeed("systemctl start hush-cred.socket hush-drop.socket hush-admin.socket hush-builder.socket hush-loadcredential.socket")
 
     start_all()
     endpoint.wait_for_unit("fake-endpoint.service")
     endpoint.wait_for_unit("dnsmasq.service")
     endpoint.wait_for_open_port(443)
-    for u in ["hush-fence.service", "dnsmasq.service", "hush-cred.socket", "hush-drop.socket", "hush-admin.socket", "hush-keel.socket", "hush-loadcredential.socket", "hush.service", "local-http.service"]:
+    for u in ["hush-fence.service", "dnsmasq.service", "hush-cred.socket", "hush-drop.socket", "hush-admin.socket", "hush-builder.socket", "hush-loadcredential.socket", "hush.service", "local-http.service"]:
         minter.wait_for_unit(u)
     minter.wait_for_open_port(8080)
 
     with subtest("sockets: 0600 hush, each opened to its users by a uid ACL only"):
-        for sock, user in [("cred", "figaro"), ("drop", "jack"), ("admin", None)]:
+        for sock, user in [("cred", "figaro"), ("drop", "user1"), ("admin", None)]:
             path = f"/run/hush/{sock}.sock"
             minter.succeed(f"test \"$(stat -c '%U %G' {path})\" = 'hush hush'")
             acl = minter.succeed(f"getfacl -p {path}").splitlines()
@@ -168,19 +168,19 @@ pkgs.testers.runNixOSTest {
 
     with subtest("principal socket: 0600 hush plus a uid ACL, its grant only"):
         # 0600 plus one named-user entry: stat shows the ACL mask in the group bits, so read the ACL itself.
-        minter.succeed("test \"$(stat -c '%U' /run/hush/keel.sock)\" = 'hush'")
-        acl = minter.succeed("getfacl -p /run/hush/keel.sock")
+        minter.succeed("test \"$(stat -c '%U' /run/hush/builder.sock)\" = 'hush'")
+        acl = minter.succeed("getfacl -p /run/hush/builder.sock")
         for line in ["user::rw-", "user:outsider:rw-", "group::---", "other::---"]:
             assert line in acl.splitlines(), acl
-        out = minter.succeed("runuser -u outsider -- curl -s --unix-socket /run/hush/keel.sock http://m/cred/anthropic-work")
+        out = minter.succeed("runuser -u outsider -- curl -s --unix-socket /run/hush/builder.sock http://m/cred/anthropic-work")
         replies.append(out)
         assert json.loads(out)["token"] == "at-login-1", out
-        out = minter.succeed("runuser -u outsider -- curl -s -w '\n%{http_code}' --unix-socket /run/hush/keel.sock http://m/cred/not-granted")
+        out = minter.succeed("runuser -u outsider -- curl -s -w '\n%{http_code}' --unix-socket /run/hush/builder.sock http://m/cred/not-granted")
         body, status = out.rsplit("\n", 1)
         assert status == "403" and json.loads(body)["error"] == "not_granted", out
-        minter.fail("runuser -u figaro -- curl -sf --unix-socket /run/hush/keel.sock http://m/cred/anthropic-work")
+        minter.fail("runuser -u figaro -- curl -sf --unix-socket /run/hush/builder.sock http://m/cred/anthropic-work")
         journal = minter.succeed("journalctl -u hush.service -o cat --no-pager")
-        assert "cred: audit anthropic-work principal=keel" in journal, journal
+        assert "cred: audit anthropic-work principal=builder" in journal, journal
         assert "at-login-1" not in journal, "a token reached the journal"
 
     def call(user, sock, method, path, body=None):
@@ -204,75 +204,75 @@ pkgs.testers.runNixOSTest {
     with subtest("cred socket: figaro's uid only; groups and other uids are refused"):
         status, doc = cred("figaro", 200)
         assert doc["token"] == "at-login-1", doc
-        for user in ["intruder", "outsider", "jack"]:
+        for user in ["intruder", "outsider", "user1"]:
             minter.fail(f"runuser -u {user} -- curl -s --unix-socket /run/hush/cred.sock http://m/cred/anthropic-work")
         # root passes the file mode; the SO_PEERCRED check in the server refuses it.
         status, doc = cred("root", 403)
         assert "token" not in doc, doc
         status, doc = call("figaro", "cred", "GET", "/status")
         assert status == 404 and "token" not in doc, doc
-        status, doc = call("figaro", "cred", "POST", "/login-start/chatgpt-personal", "{}")
+        status, doc = call("figaro", "cred", "POST", "/login-start/chatgpt-main", "{}")
         assert status == 404, doc
         status, doc = call("figaro", "cred", "POST", "/refresh/anthropic-work", "{}")
         assert status == 404, doc
 
     with subtest("drop box: a drop user signs in and refreshes, and can read nothing back"):
-        status, doc = call("jack", "drop", "POST", "/login-start/chatgpt-personal", "{}")
+        status, doc = call("user1", "drop", "POST", "/login-start/chatgpt-main", "{}")
         assert status == 200 and doc["status"] == "started", doc
         assert sorted(doc) == ["authorize_url", "handle", "status"], doc
         assert doc["authorize_url"].startswith("https://auth.openai.com/oauth/authorize?"), doc
-        status, doc = call("jack", "drop", "POST", "/login-complete/chatgpt-personal", '{"handle":"not-the-handle","code":"c"}')
+        status, doc = call("user1", "drop", "POST", "/login-complete/chatgpt-main", '{"handle":"not-the-handle","code":"c"}')
         assert status == 400 and doc["error"] == "invalid_session", doc
-        for name in ["anthropic-work", "chatgpt-personal"]:
-            status, doc = call("jack", "drop", "GET", f"/cred/{name}")
+        for name in ["anthropic-work", "chatgpt-main"]:
+            status, doc = call("user1", "drop", "GET", f"/cred/{name}")
             assert status == 403 and doc["error"] == "not_granted" and "token" not in doc, doc
-        status, doc = call("jack", "drop", "GET", "/status")
+        status, doc = call("user1", "drop", "GET", "/status")
         assert status == 404, doc
-        # The sign-in started above holds chatgpt-personal, so this reaches the refresh route without touching upstream.
-        status, doc = call("jack", "drop", "POST", "/refresh/chatgpt-personal", "{}")
+        # The sign-in started above holds chatgpt-main, so this reaches the refresh route without touching upstream.
+        status, doc = call("user1", "drop", "POST", "/refresh/chatgpt-main", "{}")
         assert status == 409 and doc["error"] == "operation_busy" and "token" not in doc, doc
         for user in ["figaro", "intruder", "outsider"]:
             minter.fail(f"runuser -u {user} -- curl -s --unix-socket /run/hush/drop.sock http://m/status")
-        status, doc = call("root", "drop", "POST", "/login-start/chatgpt-personal", "{}")
+        status, doc = call("root", "drop", "POST", "/login-start/chatgpt-main", "{}")
         assert status == 403, doc
 
     with subtest("static: a drop user puts a key; only a principal that lists it reads it"):
         KEY = "fk-vm-static-5e2d81c0a7"
         status, doc = call("figaro", "cred", "GET", "/cred/fakelabs")
         assert status == 403 and doc["error"] == "not_granted", doc
-        status, doc = call("outsider", "keel", "GET", "/cred/fakelabs")
+        status, doc = call("outsider", "builder", "GET", "/cred/fakelabs")
         assert status == 503 and doc["reason"] == "sign-in needed", doc
         status, doc = call("figaro", "cred", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
         assert status == 404, doc
         status, doc = call("root", "drop", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
         assert status == 403, doc
-        status, doc = call("jack", "drop", "PUT", "/secret/anthropic-work", f'{{"secret":"{KEY}"}}')
+        status, doc = call("user1", "drop", "PUT", "/secret/anthropic-work", f'{{"secret":"{KEY}"}}')
         assert status == 404, doc
-        status, doc = call("jack", "drop", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
+        status, doc = call("user1", "drop", "PUT", "/secret/fakelabs", f'{{"secret":"{KEY}"}}')
         assert status == 200 and doc == {"stored": True}, doc
         before = int(minter.succeed("date +%s"))
-        status, doc = call("outsider", "keel", "GET", "/cred/fakelabs")
+        status, doc = call("outsider", "builder", "GET", "/cred/fakelabs")
         assert status == 200 and doc["token"] == KEY and 590 <= doc["expires_at"] - before <= 610, doc
-        for user, sock in [("figaro", "cred"), ("jack", "drop")]:
+        for user, sock in [("figaro", "cred"), ("user1", "drop")]:
             status, doc = call(user, sock, "GET", "/cred/fakelabs")
             assert status == 403 and doc["error"] == "not_granted" and KEY not in json.dumps(doc), (user, doc)
         minter.succeed("test \"$(stat -c '%U %a' /var/lib/hush/secret/fakelabs)\" = 'hush 600'")
         minter.fail(f"grep -rq {KEY} /var/lib/hush")
         minter.succeed("systemctl restart hush.service")
-        status, doc = call("outsider", "keel", "GET", "/cred/fakelabs")
+        status, doc = call("outsider", "builder", "GET", "/cred/fakelabs")
         assert status == 200 and doc["token"] == KEY, doc
         journal = minter.succeed("journalctl -u hush.service -o cat --no-pager")
-        assert "cred: fakelabs: secret put by uid" in journal and "cred: audit fakelabs principal=keel" in journal, journal
+        assert "cred: fakelabs: secret put by uid" in journal and "cred: audit fakelabs principal=builder" in journal, journal
         assert KEY not in journal, "a static key reached the journal"
 
     with subtest("admin socket: the hush uid reads status; nobody else"):
         status, doc = call("hush", "admin", "GET", "/status")
         assert status == 200, doc
         assert doc["anthropic-work"]["state"] == "ok" and doc["anthropic-work"]["expires_at"] > 0, doc
-        assert doc["chatgpt-personal"]["state"] == "unminted", doc
+        assert doc["chatgpt-main"]["state"] == "unminted", doc
         # No token value and no token field; the word itself may appear in a failing reason ("token expired ...").
         assert "at-login-1" not in json.dumps(doc) and all("token" not in e for e in doc.values()), doc
-        for user in ["figaro", "jack", "intruder"]:
+        for user in ["figaro", "user1", "intruder"]:
             minter.fail(f"runuser -u {user} -- curl -s --unix-socket /run/hush/admin.sock http://m/status")
         status, doc = call("root", "admin", "GET", "/status")
         assert status == 403, doc

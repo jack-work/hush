@@ -177,12 +177,12 @@ func TestChatGPTLoopbackPKCEAndAtomicMinterTuple(t *testing.T) {
 
 func TestChatGPTConfigPinsEveryEndpoint(t *testing.T) {
 	key := newRig(t, oauth.Tokens{}).key
-	prefix := fmt.Sprintf("recipient = %q\nallow_user = 'rou2'\n[instances.chatgpt-personal]\nkind = 'chatgpt'\n", key.Recipient().String())
+	prefix := fmt.Sprintf("recipient = %q\nallow_user = 'gateway'\n[instances.chatgpt-main]\nkind = 'chatgpt'\n", key.Recipient().String())
 	cfg, err := ParseConfig([]byte(prefix))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Instances["chatgpt-personal"].TokenURL != oauth.ChatGPTTokenURL {
+	if cfg.Instances["chatgpt-main"].TokenURL != oauth.ChatGPTTokenURL {
 		t.Fatal("default not pinned")
 	}
 	for _, setting := range []string{"token_url='https://attacker.invalid/token'", "authorize_url='https://attacker.invalid/auth'", "redirect_uri='http://localhost:5555/callback'", "client_id='other'", "scopes='other'"} {

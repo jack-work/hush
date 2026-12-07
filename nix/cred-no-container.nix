@@ -1,6 +1,6 @@
 { pkgs, self, nixpkgs }:
 let
-  instances.anthropic-max.kind = "anthropic";
+  instances.anthropic-main.kind = "anthropic";
   instances.anthropic-work = {
     kind = "refresh_token";
     clientId = "c";

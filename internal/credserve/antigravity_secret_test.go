@@ -20,7 +20,7 @@ const fakeSecret = "test-secret-CANARY"
 
 func TestAntigravityClientSecretFileIsAPathOnTheAntigravityKindOnly(t *testing.T) {
 	key := newRig(t, oauth.Tokens{}).key
-	head := fmt.Sprintf("recipient = %q\nallow_user = 'rou2'\n", key.Recipient().String())
+	head := fmt.Sprintf("recipient = %q\nallow_user = 'gateway'\n", key.Recipient().String())
 	cfg, err := ParseConfig([]byte(head + "[instances.gemini]\nkind = 'antigravity'\nclient_secret_file = '/run/credentials/hush-cred.service/gemini-client-secret'\n"))
 	if err != nil {
 		t.Fatal(err)

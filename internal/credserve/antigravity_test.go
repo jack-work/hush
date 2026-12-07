@@ -82,7 +82,7 @@ func callback(state, code string) string {
 
 func TestAntigravityConfigPinsEveryEndpoint(t *testing.T) {
 	key := newRig(t, oauth.Tokens{}).key
-	prefix := fmt.Sprintf("recipient = %q\nallow_user = 'rou2'\n[instances.%s]\nkind = 'antigravity'\n", key.Recipient().String(), geminiName)
+	prefix := fmt.Sprintf("recipient = %q\nallow_user = 'gateway'\n[instances.%s]\nkind = 'antigravity'\n", key.Recipient().String(), geminiName)
 	cfg, err := ParseConfig([]byte(prefix))
 	if err != nil {
 		t.Fatal(err)

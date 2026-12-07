@@ -15,7 +15,7 @@ import (
 )
 
 func anthropicConfig() Config {
-	return Config{Name: "anthropic-max", Grant: GrantAnthropic, TokenURL: AnthropicTokenURL, AuthorizeURL: AnthropicAuthorizeURL, ClientID: AnthropicClientID, RedirectURI: AnthropicRedirectURI, Scopes: AnthropicScopes}
+	return Config{Name: "anthropic-main", Grant: GrantAnthropic, TokenURL: AnthropicTokenURL, AuthorizeURL: AnthropicAuthorizeURL, ClientID: AnthropicClientID, RedirectURI: AnthropicRedirectURI, Scopes: AnthropicScopes}
 }
 
 func anthropicSeed() Tokens {
@@ -209,7 +209,7 @@ func TestAnthropicRefusedRefreshLatchesTheCredCommandAndLeaksNothing(t *testing.
 		fmt.Fprint(w, `{"error":"invalid_grant","error_description":"refresh-seed access-seed"}`)
 	}))
 	_, err := m.Refresh(cfg.Name)
-	if err == nil || !strings.Contains(err.Error(), "hush cred login anthropic-max") {
+	if err == nil || !strings.Contains(err.Error(), "hush cred login anthropic-main") {
 		t.Fatalf("relogin command not named: %v", err)
 	}
 	lease, _ := m.Lease(cfg.Name)

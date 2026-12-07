@@ -24,7 +24,7 @@ type srig struct {
 
 func systemdConfig(managerUID uint32) string {
 	return fmt.Sprintf(`
-[principals.keel]
+[principals.builder]
 users = ["other"]
 credentials = ["anthropic-work"]
 
@@ -32,7 +32,7 @@ credentials = ["anthropic-work"]
 socket = "/run/hush/systemd.sock"
 manager_uid = %d
 
-[systemd.units."keel-lieutenant.service"]
+[systemd.units."ci-reader.service"]
 token = "anthropic-work"
 copilot = "copilot-work"
 `, managerUID)
@@ -92,14 +92,14 @@ func me() uint32 { return uint32(os.Getuid()) }
 
 func TestSystemdDeliversTheRawTokenToAGrantedUnit(t *testing.T) {
 	s := newSystemdRig(t, me())
-	if got := s.load("keel-lieutenant.service", "token"); got != "at-seed" {
+	if got := s.load("ci-reader.service", "token"); got != "at-seed" {
 		t.Fatalf("granted unit got %q, want the raw token", got)
 	}
 	logs := s.logs.String()
-	if !strings.Contains(logs, `systemd: delivered anthropic-work to keel-lieutenant.service as "token"`) {
+	if !strings.Contains(logs, `systemd: delivered anthropic-work to ci-reader.service as "token"`) {
 		t.Fatalf("no delivery line: %s", logs)
 	}
-	if !strings.Contains(logs, "cred: audit anthropic-work principal=systemd:keel-lieutenant.service") {
+	if !strings.Contains(logs, "cred: audit anthropic-work principal=systemd:ci-reader.service") {
 		t.Fatalf("no audit line: %s", logs)
 	}
 	if strings.Contains(logs, "at-seed") || strings.Contains(logs, "rt-canary") {
@@ -111,9 +111,9 @@ func TestSystemdWritesNothingOnRefusal(t *testing.T) {
 	s := newSystemdRig(t, me())
 	for name, c := range map[string]struct{ unit, id, log string }{
 		"ungranted unit":      {"intruder.service", "token", `REFUSED intruder.service credential "token": no grant`},
-		"ungranted id":        {"keel-lieutenant.service", "other", `REFUSED keel-lieutenant.service credential "other": no grant`},
+		"ungranted id":        {"ci-reader.service", "other", `REFUSED ci-reader.service credential "other": no grant`},
 		"not systemd":         {"", "", "address is not systemd's"},
-		"unminted credential": {"keel-lieutenant.service", "copilot", "REFUSED copilot-work to keel-lieutenant.service"},
+		"unminted credential": {"ci-reader.service", "copilot", "REFUSED copilot-work to ci-reader.service"},
 	} {
 		if got := s.load(c.unit, c.id); got != "" {
 			t.Fatalf("%s: got %q, want nothing", name, got)
@@ -123,7 +123,7 @@ func TestSystemdWritesNothingOnRefusal(t *testing.T) {
 		}
 	}
 	// Control: the same rig still serves the granted pair.
-	if got := s.load("keel-lieutenant.service", "token"); got != "at-seed" {
+	if got := s.load("ci-reader.service", "token"); got != "at-seed" {
 		t.Fatalf("control: granted unit got %q", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestSystemdWritesNothingOnRefusal(t *testing.T) {
 // system manager's uid is believed.
 func TestSystemdRefusesAForgedAddressFromAnotherUID(t *testing.T) {
 	s := newSystemdRig(t, me()+1)
-	if got := s.load("keel-lieutenant.service", "token"); got != "" {
+	if got := s.load("ci-reader.service", "token"); got != "" {
 		t.Fatalf("a forged address from uid %d got %q", me(), got)
 	}
 	if want := fmt.Sprintf("REFUSED uid %d (only the system manager, uid %d)", me(), me()+1); !strings.Contains(s.logs.String(), want) {
@@ -196,7 +196,7 @@ client_id = "Iv1.x"
 // the id, else a live consent grant to principal systemd:<unit> for the
 // instance the id names. Anything else writes nothing.
 func TestSystemdConsentGrants(t *testing.T) {
-	const unit = "keel-lieutenant.service"
+	const unit = "ci-reader.service"
 	for _, c := range []struct {
 		name, unit, id string
 		file           []byte
@@ -211,7 +211,7 @@ func TestSystemdConsentGrants(t *testing.T) {
 		{name: "expired consent grant", unit: unit, id: "anthropic-work",
 			file: grantsFile(grantRow("systemd:"+unit, instName, -time.Second)), log: "no grant"},
 		{name: "an id equal to a granted instance is not that grant", unit: unit, id: "anthropic-work",
-			file: grantsFile(), log: `REFUSED keel-lieutenant.service credential "anthropic-work": no grant`},
+			file: grantsFile(), log: `REFUSED ci-reader.service credential "anthropic-work": no grant`},
 		{name: "consent grant for a name that is no instance", unit: unit, id: "not-an-instance", used: true,
 			file: grantsFile(grantRow("systemd:"+unit, "not-an-instance", time.Hour)), log: "-> 404"},
 	} {

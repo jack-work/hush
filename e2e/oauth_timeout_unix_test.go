@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// `hush oauth get keel`, run by paperd's keel-viewer units before every
+// `hush oauth get viewer`, run by a viewer service before every
 // request, sat for up to seven days with no agent up and an agent start
 // that never finished. Whatever step of the start stalls, the command must
 // give up at its deadline with an error that says so, and must not leave
@@ -32,7 +32,7 @@ func TestOAuthGetGivesUpWhenStartingTheAgentNeverFinishes(t *testing.T) {
 	}
 
 	limit := 2 * time.Second
-	cmd := w.command("oauth", "get", "keel", "--timeout", limit.String())
+	cmd := w.command("oauth", "get", "viewer", "--timeout", limit.String())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {

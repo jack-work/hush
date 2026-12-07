@@ -238,7 +238,7 @@ let
     unitGrants = mkOption {
       type = types.attrsOf (types.attrsOf types.str);
       default = { };
-      example = { "keel-lieutenant.service".token = "ghe-read"; };
+      example = { "ci-reader.service".token = "ghe-read"; };
       description = ''
         LoadCredential grants by unit name: unitGrants."<unit>".<credential id> = "<instance>". The unit says
         LoadCredential=<credential id>:${L.runDir}/systemd.sock and receives the raw token. The socket believes the unit name

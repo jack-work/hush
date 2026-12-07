@@ -566,7 +566,7 @@ func TestGitHubAppEgressIsItsAPIHostOnly(t *testing.T) {
 	key, _ := age.GenerateX25519Identity()
 	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
 recipient = %q
-allow_user = "rou2"
+allow_user = "gateway"
 
 [instances.gh]
 kind = "github-app"
@@ -593,7 +593,7 @@ credentials = ["gh"]
 
 func TestGitHubAppConfigValidation(t *testing.T) {
 	key, _ := age.GenerateX25519Identity()
-	base := fmt.Sprintf("recipient = %q\nallow_user = \"rou2\"\n[instances.a]\n", key.Recipient().String())
+	base := fmt.Sprintf("recipient = %q\nallow_user = \"gateway\"\n[instances.a]\n", key.Recipient().String())
 	ok := "kind = \"github-app\"\napp_id = \"1\"\ninstallation_id = \"2\"\nkey_file = \"/k\"\nexclusive = true\npermissions = { contents = \"write\" }\n"
 	gw := "[principals.gw]\nusers = [\"u\"]\ncredentials = [\"a\"]\n"
 	if _, err := ParseConfig([]byte(base + ok + gw)); err != nil {

@@ -59,7 +59,7 @@ func newExecRig(t *testing.T, mode string) *erig {
 	key, _ := age.GenerateX25519Identity()
 	cfg, err := ParseConfig([]byte(fmt.Sprintf(`
 recipient = %q
-allow_user = "rou2"
+allow_user = "gateway"
 
 [instances.ado-feed]
 kind = "exec"
@@ -242,7 +242,7 @@ func TestExecRefreshIsSingleFlightAndPaced(t *testing.T) {
 
 func TestExecConfigValidation(t *testing.T) {
 	key, _ := age.GenerateX25519Identity()
-	base := fmt.Sprintf("recipient = %q\nallow_user = \"rou2\"\n", key.Recipient().String())
+	base := fmt.Sprintf("recipient = %q\nallow_user = \"gateway\"\n", key.Recipient().String())
 	for name, tc := range map[string]struct{ body, want string }{
 		"no command":   {"[instances.a]\nkind = \"exec\"\n", "command is required"},
 		"relative":     {"[instances.a]\nkind = \"exec\"\ncommand = [\"az\"]\n", "not an absolute path"},

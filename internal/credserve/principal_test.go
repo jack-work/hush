@@ -153,18 +153,18 @@ func (p *prig) request(socket, method, path string) answer {
 }
 
 const twoPrincipals = `
-[principals.rou2]
+[principals.gateway]
 users = ["me"]
 credentials = ["anthropic-work"]
 
-[principals.keel]
+[principals.builder]
 users = ["other"]
 credentials = ["anthropic-work", "copilot-work"]
 `
 
 func TestPrincipalServesItsGrantedCredential(t *testing.T) {
 	p := newPrincipalRig(t, "", twoPrincipals)
-	a := p.request("rou2", http.MethodGet, "/cred/"+instName)
+	a := p.request("gateway", http.MethodGet, "/cred/"+instName)
 	if a.status != 200 || a.Token != "at-seed" {
 		t.Fatalf("granted credential: got %d %q", a.status, a.raw)
 	}
@@ -173,19 +173,19 @@ func TestPrincipalServesItsGrantedCredential(t *testing.T) {
 func TestPrincipalRefusesAnUngrantedCredentialWithoutSayingWhetherItExists(t *testing.T) {
 	p := newPrincipalRig(t, "", twoPrincipals)
 	for _, name := range []string{"copilot-work", "no-such-credential"} {
-		a := p.request("rou2", http.MethodGet, "/cred/"+name)
+		a := p.request("gateway", http.MethodGet, "/cred/"+name)
 		if a.status != http.StatusForbidden || a.Error != "not_granted" {
 			t.Fatalf("%s: got %d %q, want 403 not_granted", name, a.status, a.raw)
 		}
 	}
-	if !strings.Contains(p.logs.String(), "REFUSED copilot-work for principal rou2") {
+	if !strings.Contains(p.logs.String(), "REFUSED copilot-work for principal gateway") {
 		t.Fatalf("no refusal logged: %q", p.logs.String())
 	}
 }
 
 func TestPrincipalRefusesAPeerNotInItsUsers(t *testing.T) {
 	p := newPrincipalRig(t, "", twoPrincipals)
-	a := p.request("keel", http.MethodGet, "/cred/"+instName)
+	a := p.request("builder", http.MethodGet, "/cred/"+instName)
 	if a.status != http.StatusForbidden || a.Error != "forbidden" || a.Token != "" {
 		t.Fatalf("got %d %q, want 403 forbidden", a.status, a.raw)
 	}
@@ -194,7 +194,7 @@ func TestPrincipalRefusesAPeerNotInItsUsers(t *testing.T) {
 func TestPrincipalSocketServesCredOnly(t *testing.T) {
 	p := newPrincipalRig(t, "", twoPrincipals)
 	for _, c := range [][2]string{{http.MethodPost, "/refresh/" + instName}, {http.MethodPost, "/cred/" + instName}, {http.MethodGet, "/status"}, {http.MethodGet, "/other"}} {
-		if a := p.request("rou2", c[0], c[1]); a.status != http.StatusNotFound || a.Error != principalOnlyCred {
+		if a := p.request("gateway", c[0], c[1]); a.status != http.StatusNotFound || a.Error != principalOnlyCred {
 			t.Fatalf("%s %s on a principal socket: got %d %q", c[0], c[1], a.status, a.raw)
 		}
 	}
@@ -221,21 +221,21 @@ func TestAllowUserSocketStillServesEverythingBesidePrincipals(t *testing.T) {
 	if a.status != 200 || a.Token != "at-seed" {
 		t.Fatalf("allow_user socket: got %d %q", a.status, a.raw)
 	}
-	if a := p.request("rou2", http.MethodGet, "/cred/copilot-work"); a.status != http.StatusForbidden {
+	if a := p.request("gateway", http.MethodGet, "/cred/copilot-work"); a.status != http.StatusForbidden {
 		t.Fatalf("the principal socket must keep its own grants: got %d %q", a.status, a.raw)
 	}
 }
 
 func TestAuditLinePerRequestNeverTheToken(t *testing.T) {
 	p := newPrincipalRig(t, "me", twoPrincipals)
-	p.request("rou2", http.MethodGet, "/cred/"+instName)
-	p.request("keel", http.MethodGet, "/cred/"+instName)
+	p.request("gateway", http.MethodGet, "/cred/"+instName)
+	p.request("builder", http.MethodGet, "/cred/"+instName)
 	p.request("legacy", http.MethodGet, "/cred/"+instName)
 	logs := p.logs.String()
 	uid := os.Getuid()
 	for _, want := range []string{
-		fmt.Sprintf("cred: audit %s principal=rou2 uid=%d -> 200", instName, uid),
-		fmt.Sprintf("cred: audit %s principal=keel uid=%d -> 403", instName, uid),
+		fmt.Sprintf("cred: audit %s principal=gateway uid=%d -> 200", instName, uid),
+		fmt.Sprintf("cred: audit %s principal=builder uid=%d -> 403", instName, uid),
 		fmt.Sprintf("cred: audit %s principal=owner uid=%d -> 200", instName, uid),
 	} {
 		if !strings.Contains(logs, want) {
@@ -245,7 +245,7 @@ func TestAuditLinePerRequestNeverTheToken(t *testing.T) {
 	if strings.Contains(logs, "at-seed") {
 		t.Fatalf("a token reached the log: %q", logs)
 	}
-	p.request("rou2", http.MethodGet, "/cred/copilot-work")
+	p.request("gateway", http.MethodGet, "/cred/copilot-work")
 	if strings.Contains(p.logs.String(), "cred: audit copilot-work") {
 		t.Fatal("an instance without audit = true was audited")
 	}

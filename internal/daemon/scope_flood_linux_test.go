@@ -17,7 +17,7 @@ import (
 )
 
 // hush 0.14.5 subscribed to the user manager's signals before asking for the
-// scope. Four `hush oauth get keel` processes then sat on a call the manager
+// scope. Four `hush oauth get viewer` processes then sat on a call the manager
 // never answered while every unit change on the box was queued for them, one
 // parked goroutine per signal once the 16-slot channel filled, and grew to
 // 1.8-3.2 GiB over seven days. A manager that broadcasts while it sits on

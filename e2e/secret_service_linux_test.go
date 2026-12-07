@@ -369,7 +369,7 @@ func TestShippedHushLeavesTheEntryAloneWithNoIdentity(t *testing.T) {
 
 	mark := ss.mark()
 	out, err := w.onBus(productionHush(t), ss, svc, []string{"HUSH_CONFIG_DIR=" + empty},
-		"oauth", "get", "keel", "--timeout", "3s")
+		"oauth", "get", "viewer", "--timeout", "3s")
 	if err == nil {
 		t.Fatalf("oauth get succeeded with no identity:\n%s", out)
 	}
@@ -389,7 +389,7 @@ func TestShippedHushKeepsAnEntryThatDoesNotUnlockTheIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := w.onBus(productionHush(t), ss, svc, nil, "oauth", "get", "keel", "--timeout", "10s")
+	out, err := w.onBus(productionHush(t), ss, svc, nil, "oauth", "get", "viewer", "--timeout", "10s")
 	if err == nil {
 		t.Fatalf("oauth get succeeded with a passphrase that does not unlock:\n%s", out)
 	}

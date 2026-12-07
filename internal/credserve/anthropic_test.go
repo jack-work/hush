@@ -20,7 +20,7 @@ import (
 	"github.com/jack-work/hush/internal/oauth"
 )
 
-const maxName = "anthropic-max"
+const maxName = "anthropic-main"
 
 type anthropicRouting struct {
 	next   http.RoundTripper
@@ -61,7 +61,7 @@ func anthropicRig(t *testing.T, seed oauth.Tokens) (*rig, *http.Client) {
 
 func TestAnthropicConfigPinsEveryEndpoint(t *testing.T) {
 	key := newRig(t, oauth.Tokens{}).key
-	prefix := fmt.Sprintf("recipient = %q\nallow_user = 'rou2'\n[instances.%s]\nkind = 'anthropic'\n", key.Recipient().String(), maxName)
+	prefix := fmt.Sprintf("recipient = %q\nallow_user = 'gateway'\n[instances.%s]\nkind = 'anthropic'\n", key.Recipient().String(), maxName)
 	cfg, err := ParseConfig([]byte(prefix))
 	if err != nil {
 		t.Fatal(err)

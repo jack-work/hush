@@ -20,17 +20,17 @@ pkgs.testers.runNixOSTest {
 
   nodes.endpoint = common.endpoint;
 
-  # Boots under the old name, as spain and the charter run it today; the renamed specialisation is the target of
+  # Boots under the old name; the renamed specialisation is the target of
   # the runbook in docs/hush-system-service.md.
   nodes.minter = { lib, ... }: {
     imports = [ self.nixosModules.hush-cred common.minterBase ];
-    users.users.rou2 = { isSystemUser = true; group = "rou2"; };
-    users.groups.rou2 = { };
+    users.users.gateway = { isSystemUser = true; group = "gateway"; };
+    users.groups.gateway = { };
     services.hush-cred = minter // { enable = true; };
 
     specialisation.renamed.configuration = {
       services.hush-cred.enable = lib.mkForce false;
-      services.hush = minter // { enable = true; credUsers = [ "rou2" ]; };
+      services.hush = minter // { enable = true; credUsers = [ "gateway" ]; };
     };
   };
 
@@ -38,7 +38,7 @@ pkgs.testers.runNixOSTest {
     import json
 
     def token(sock):
-        out = minter.succeed(f"runuser -u rou2 -- curl -s --unix-socket {sock} http://m/cred/anthropic-work")
+        out = minter.succeed(f"runuser -u gateway -- curl -s --unix-socket {sock} http://m/cred/anthropic-work")
         return json.loads(out)
 
     def count(name):
@@ -51,7 +51,7 @@ pkgs.testers.runNixOSTest {
     with subtest("the old name boots as before"):
         for u in ["hush-cred-fence.service", "hush-cred.socket", "hush-cred.service"]:
             minter.wait_for_unit(u)
-        minter.succeed("test \"$(stat -c '%U %G %a' /run/hush-cred/cred.sock)\" = 'hush-cred rou2 660'")
+        minter.succeed("test \"$(stat -c '%U %G %a' /run/hush-cred/cred.sock)\" = 'hush-cred gateway 660'")
         minter.succeed("test \"$(id -u hush-cred)\" = 476")
         minter.succeed("nft list table inet hush_cred")
         assert token("/run/hush-cred/cred.sock")["reason"] == "sign-in needed"
@@ -79,7 +79,7 @@ pkgs.testers.runNixOSTest {
         minter.fail("nft list table inet hush_cred")
         minter.succeed("nft list table inet hush")
         # systemd leaves a stopped socket's node behind; nothing answers on it.
-        minter.fail("runuser -u rou2 -- curl -s --unix-socket /run/hush-cred/cred.sock http://m/cred/anthropic-work")
+        minter.fail("runuser -u gateway -- curl -s --unix-socket /run/hush-cred/cred.sock http://m/cred/anthropic-work")
         assert token("/run/hush/cred.sock")["token"] == "at-login-1"
         assert count("logins") == 1, count("logins")
         assert count("posts") == 0, count("posts")

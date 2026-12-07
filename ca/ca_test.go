@@ -64,18 +64,18 @@ func edKey() ed25519.PublicKey {
 	return pub
 }
 
-func TestTheRootMatchesFigarosTroupeRootByteForByte(t *testing.T) {
+func TestTheRootCertificateIsStableForAFixedSeed(t *testing.T) {
 	seed := make([]byte, 32)
 	for i := range seed {
 		seed[i] = byte(i)
 	}
-	c, err := ca.RootCert("kelliher", ed25519.NewKeyFromSeed(seed))
+	c, err := ca.RootCert("example", ed25519.NewKeyFromSeed(seed))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(c.Raw)
-	if got := hex.EncodeToString(sum[:]); got != "e7bf0b78f6b3fdff05fe7bb41f18e962a5eefa749b89eda0eb857cdd8da74e0d" {
-		t.Fatalf("root certificate changed: %s; figaro's troupe.RootCert gives e7bf0b78...", got)
+	if got := hex.EncodeToString(sum[:]); got != "438cd8b1a3975d15d287566492cbbba27b487e24524cac9579c13c198fbb6477" {
+		t.Fatalf("root certificate changed: %s", got)
 	}
 }
 

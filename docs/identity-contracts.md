@@ -4,7 +4,7 @@ hush is the certificate authority, the workload agent and the client library for
 
 The shapes follow SPIFFE (X.509-SVID, JWT-SVID, SPIFFE Trust Domain and Bundle). A stock SPIFFE verifier accepts what hush issues; hush checks that in its tests against go-spiffe, never at run time.
 
-The packages are importable (`github.com/jack-work/hush/spiffeid`, `bundle`, `svid`, `ca`), so a program can link hush in instead of shelling out to it. figaro does this: one figaro binary can be hush, the angelus and the valet.
+The packages are importable (`github.com/jack-work/hush/spiffeid`, `bundle`, `svid`, `ca`, `workload`), so a program can link hush in instead of shelling out to it. figaro does this: one figaro binary can be hush, the angelus and the valet.
 
 ## 1. Identities
 

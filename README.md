@@ -186,12 +186,22 @@ seed the keyring once (`hush keyring set`, double-prompts, never prints it) and 
 
 ## embedding me
 
-three packages, and no more:
+three packages for the agent:
 
 ```go
 client.New()          // talk to a running agent: Decrypt, Encrypt, OAuth*
 managed.New(opts)     // embed me: your own identity, agent and dirs
 config.Dirs{...}      // pin where all of it lives
+```
+
+five more for identity, under the contracts in [docs/identity-contracts.md](docs/identity-contracts.md):
+
+```go
+spiffeid              // SPIFFE IDs: parse and validate trust domain and path
+bundle                // the trust bundle (a JWK set)
+svid                  // VerifyX509, VerifyJWT: a subject must sit under its issuer's node
+ca                    // root, node intermediate, X.509 and JWT SVIDs, SSH user certificates
+workload              // the workload socket: server, attestation, client
 ```
 
 everything else is `internal/`. if you can't import it, you weren't meant to.

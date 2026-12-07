@@ -26,7 +26,7 @@ pkgs.testers.runNixOSTest {
     imports = [ self.nixosModules.hush-cred common.minterBase ];
     users.users.gateway = { isSystemUser = true; group = "gateway"; };
     users.groups.gateway = { };
-    services.hush-cred = minter // { enable = true; };
+    services.hush-cred = minter // { enable = true; allowUser = "gateway"; socketGroup = "gateway"; };
 
     specialisation.renamed.configuration = {
       services.hush-cred.enable = lib.mkForce false;

@@ -9,7 +9,7 @@ Add a private instance to the existing credential configuration:
 kind = "chatgpt"
 ```
 
-The Nix module also accepts `services.hush-cred.instances.chatgpt-personal.kind = "chatgpt"`. Authorization, token exchange, public client and callback are fixed to the native Codex OAuth flow. Operator endpoint/client/callback overrides are rejected. The minter's egress fence permits `auth.openai.com:443`, not the inference backend. Rou2 separately pins inference to `https://chatgpt.com/backend-api/codex/responses`.
+The Nix module also accepts `services.hush.instances.chatgpt-personal.kind = "chatgpt"`. Authorization, token exchange, public client and callback are fixed to the native Codex OAuth flow. Operator endpoint/client/callback overrides are rejected. The minter's egress fence permits `auth.openai.com:443`, not the inference backend. Rou2 separately pins inference to `https://chatgpt.com/backend-api/codex/responses`.
 
 ## Custody and publication
 
@@ -31,12 +31,14 @@ Never copy the temporary subscription proxy's rotating credential chain into thi
 
 These commands are instructions for Gluck, not authorization for an agent to log in or change services. Do not run them until the credential delta and rou2 integration are accepted.
 
-Stop the minter service and its activation socket, then run login as its state owner:
+Stop the minter service and every socket that could start it, then run login as its state owner. The module's `hush-cred` wrapper passes `--config /etc/hush/config.toml --state-dir /var/lib/hush`:
 
 ```sh
-sudo systemctl stop hush-cred.service hush-cred.socket
-sudo -u hush-cred hush cred login chatgpt-personal --config /etc/hush-cred/config.toml --state-dir /var/lib/hush-cred
+sudo systemctl stop hush-cred.socket hush-drop.socket hush-admin.socket hush.service
+sudo runuser -u hush -- hush-cred login chatgpt-personal
 ```
+
+Stop every `hush-<principal>.socket` too, if the host declares principals.
 
 The command binds `127.0.0.1:1455` before printing the authorization URL. Open that URL in a browser. The registered callback is exactly `http://localhost:1455/auth/callback`. State and the PKCE verifier are generated independently. Codes never go in argv or terminal output. A wrong state exchanges no code; cancellation closes the listener. A busy callback port refuses before login begins.
 
@@ -49,15 +51,15 @@ ssh -N -L 127.0.0.1:1455:127.0.0.1:1455 spain
 Keep that SSH session open until the browser callback completes. The temporary proxy may currently own port 1455; do not stop it or move its credentials without a separately approved cutover. A replacement login requires `--replace`, with the service still stopped. Start the service and socket after successful login:
 
 ```sh
-sudo systemctl start hush-cred.socket hush-cred.service
+sudo systemctl start hush-cred.socket hush-drop.socket hush-admin.socket
 ```
 
 ## Safe refresh checkpoint
 
-The same admitted peer can request refresh without receiving a bearer:
+A user in `dropUsers` can request a refresh without receiving a bearer, on the drop socket (the cred socket answers `/refresh` with 404):
 
 ```sh
-sudo -u rou2 curl --fail --silent --show-error --unix-socket /run/hush-cred/cred.sock -X POST http://minter/refresh/chatgpt-personal
+sudo -u <user> curl --fail --silent --show-error --unix-socket /run/hush/drop.sock -X POST http://hush/refresh/chatgpt-personal
 ```
 
 Success returns only readiness and whether this request performed a refresh, for example `{"ready":true,"refreshed":true}`. A concurrent request or one inside the 30-second minimum refresh interval can return `refreshed:false`; it does not bypass the refresh floor. Refused refreshes return a fixed sign-in-needed error. No token, account metadata or provider response body is returned by this route. It uses the same Unix peer-credential gate; there is no TCP administration endpoint.

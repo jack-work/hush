@@ -17,6 +17,7 @@ func write(t *testing.T, dir, content string) string {
 }
 
 func TestLoadDefaults(t *testing.T) {
+	t.Setenv("HUSH_KEYRING_SERVICE", "")
 	dir := t.TempDir()
 	cfg, err := loadFromDirs(dir, dir, dir)
 	if err != nil {
@@ -39,6 +40,7 @@ func TestLoadDefaults(t *testing.T) {
 // TestLoadFileOverlaysDefaults also pins the shape of the file: absent
 // keys keep their defaults rather than zeroing.
 func TestLoadFileOverlaysDefaults(t *testing.T) {
+	t.Setenv("HUSH_KEYRING_SERVICE", "")
 	dir := write(t, t.TempDir(), `
 ttl = "168h"
 

@@ -51,7 +51,7 @@ func TestSocketActivation(t *testing.T) {
 	}
 	argv = append(argv, hushBin, "up", "--ttl", "1m")
 	cmd := exec.Command(activate, argv...)
-	cmd.Env = append(os.Environ(), w.env...)
+	cmd.Env = append([]string(nil), w.env...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {

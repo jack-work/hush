@@ -79,12 +79,16 @@ func newWorld(t *testing.T) *world {
 	}
 	return &world{
 		base: base,
-		env: []string{
-			"HOME=" + base,
-			"XDG_CONFIG_HOME=" + filepath.Join(base, "config"),
-			"XDG_STATE_HOME=" + filepath.Join(base, "state"),
-			"XDG_RUNTIME_DIR=" + runDir,
-		},
+		env: hermeticEnv(
+			"HOME="+base,
+			"XDG_CONFIG_HOME="+filepath.Join(base, "config"),
+			"XDG_STATE_HOME="+filepath.Join(base, "state"),
+			"XDG_RUNTIME_DIR="+runDir,
+			"HUSH_CONFIG_DIR="+filepath.Join(base, "config", "hush"),
+			"HUSH_STATE_DIR="+filepath.Join(base, "state", "hush"),
+			"HUSH_RUNTIME_DIR="+filepath.Join(runDir, "hush"),
+			"HUSH_KEYRING_SERVICE=hush-e2e-"+filepath.Base(base),
+		),
 		id:       []byte(key.String() + "\n"),
 		sockPath: filepath.Join(runDir, "hush", "agent.sock"),
 		pidPath:  filepath.Join(runDir, "hush", "agent.pid"),
@@ -93,8 +97,31 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) command(args ...string) *exec.Cmd {
 	cmd := exec.Command(hushBin, args...)
-	cmd.Env = append(os.Environ(), w.env...)
+	cmd.Env = append([]string(nil), w.env...)
 	return cmd
+}
+
+// passedThrough is all a world takes from the environment of the test
+// run: what finds programs and what the OS itself needs. 12-06: a world
+// that inherited os.Environ() took a lane's HUSH_CONFIG_DIR and the real
+// session bus, and the auto unlocker deleted the owner's keyring entry.
+var passedThrough = []string{"PATH", "TMPDIR", "SystemRoot", "SYSTEMROOT", "ComSpec", "PATHEXT", "TEMP", "TMP", "windir"}
+
+// noBus is where every world's session bus points: a path that cannot
+// exist, so a keyring call fails instead of finding a Secret Service.
+const noBus = "unix:path=/nonexistent/hush-e2e-no-session-bus"
+
+// hermeticEnv is a child environment built from nothing: the passed-
+// through basics, no session bus, then the world's own settings.
+func hermeticEnv(own ...string) []string {
+	var env []string
+	for _, k := range passedThrough {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	env = append(env, "DBUS_SESSION_BUS_ADDRESS="+noBus)
+	return append(env, own...)
 }
 
 // spawnAgent starts `hush up` in agent-child mode, delivering the

@@ -103,7 +103,7 @@ func (m *credMinter) seed(t *testing.T, tok oauth.Tokens) {
 func (m *credMinter) start(t *testing.T, stderr io.Writer) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(hushBin, "cred", "serve", "--config", m.conf, "--state-dir", m.state, "--socket", m.sock)
-	cmd.Env = append(os.Environ(), "HUSH_CRED_IDENTITY_FILE="+m.idFile, "SSL_CERT_FILE="+m.certFile, "HOME="+m.dir)
+	cmd.Env = hermeticEnv("HUSH_CRED_IDENTITY_FILE="+m.idFile, "SSL_CERT_FILE="+m.certFile, "HOME="+m.dir)
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ token pair to the hush agent, which then owns refresh.
 
 Endpoints are DISCOVERED from the issuer, so this is all it takes:
 
-    hush oauth device-login herald --issuer https://auth.kelliher.info
+    hush oauth device-login herald --issuer https://auth.example.org
 
 Device flow is the right shape for a command-line tool: there is no redirect
 URI, no localhost listener and no port to bind, so it works unchanged over
@@ -54,7 +54,7 @@ func runOAuthDeviceLogin(cmd *cobra.Command, args []string) error {
 	noBrowser, _ := cmd.Flags().GetBool("no-browser")
 
 	if issuer == "" {
-		return fmt.Errorf("--issuer is required (e.g. --issuer https://auth.kelliher.info)")
+		return fmt.Errorf("--issuer is required (e.g. --issuer https://auth.example.org)")
 	}
 	if clientID == "" {
 		clientID = name

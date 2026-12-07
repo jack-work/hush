@@ -30,8 +30,8 @@ A unit that needs a token and should hold no socket access of its own gets it
 from systemd:
 
 ```nix
-services.hush.unitGrants."keel-lieutenant.service".token = "ghe-read";
-systemd.services.keel-lieutenant.serviceConfig.LoadCredential = [ "token:/run/hush/systemd.sock" ];
+services.hush.unitGrants."ci-reader.service".token = "ghe-read";
+systemd.services.ci-reader.serviceConfig.LoadCredential = [ "token:/run/hush/systemd.sock" ];
 ```
 
 systemd connects from the abstract address `\0<random>/unit/<unit>/<id>`;
@@ -77,10 +77,10 @@ name   = "anthropic-work"
   minter running:
 
   ```sh
-  curl -s --unix-socket /run/hush/drop.sock -X POST -d '{}' http://hush/login-start/chatgpt-personal
+  curl -s --unix-socket /run/hush/drop.sock -X POST -d '{}' http://hush/login-start/chatgpt-main
   # open authorize_url, then hand back the code with the handle
   curl -s --unix-socket /run/hush/drop.sock -X POST \
-    -d '{"handle":"<handle>","code":"<code>"}' http://hush/login-complete/chatgpt-personal
+    -d '{"handle":"<handle>","code":"<code>"}' http://hush/login-complete/chatgpt-main
   ```
 
   For an Anthropic instance the code is the `code#state` Anthropic shows after
@@ -93,7 +93,7 @@ name   = "anthropic-work"
 
   ```sh
   sudo systemctl stop hush-cred.socket hush-drop.socket hush-admin.socket hush.service
-  sudo runuser -u hush -- hush-cred login anthropic-max
+  sudo runuser -u hush -- hush-cred login anthropic-main
   sudo systemctl start hush-cred.socket hush-drop.socket hush-admin.socket
   ```
 
@@ -117,8 +117,7 @@ one minter on one uid.
 
 The login state is moved, never copied: two minters holding the same refresh
 token race to rotate it, and the loser's copy is dead. The old minter is
-stopped before the state moves. Do it in a daytime window; on spain it is
-folded into El Mayor's charter-consumer branch. The VM test `cred-rename-vm`
+stopped before the state moves. Do it in a daytime window. The VM test `cred-rename-vm`
 runs these steps.
 
 What changes for the host:
@@ -134,11 +133,11 @@ What changes for the host:
 
 Before moving a host, check what it runs today:
 
-- A minter holding state with `grant = "anthropic"` (an `anthropic-max`
+- A minter holding state with `grant = "anthropic"` (an `anthropic-main`
   instance) keeps `kind = "anthropic"`, the pinned Max sign-in. An instance
   that names its own client and token URL is `kind = "refresh_token"`.
-- A host on a predecessor with a dynamic uid (spain's `hush-chatgpt`, state in
-  `/var/lib/hush-chatgpt-spain-v1`) is not covered by the steps below: stop its
+- A host on a predecessor with a dynamic uid (a `hush-chatgpt` unit with state in
+  `/var/lib/hush-chatgpt-v1`) is not covered by the steps below: stop its
   socket and service, move its state to `/var/lib/hush`, `chown -R 476:476
   /var/lib/hush` (the server refuses state it does not own), and point
   `identityFile` at the moved identity. The VM test covers only the move from
@@ -146,8 +145,8 @@ Before moving a host, check what it runs today:
 
 Before the window, in the host's config branch:
 
-1. Replace `services.hush-cred = { ... allowUser = "rou2"; socketGroup = "rou2"; ... }`
-   with `services.hush = { ... credUsers = [ "rou2" ]; dropUsers = [ "rou2" <people> ]; ... }`.
+1. Replace `services.hush-cred = { ... allowUser = "router"; socketGroup = "router"; ... }`
+   with `services.hush = { ... credUsers = [ "router" ]; dropUsers = [ "router" <people> ]; ... }`.
    Keep `uid`, `recipient`, `identityFile`, `instances` and `egress` as they
    are. If `identityFile` lies under `/var/lib/hush-cred`, point it at the
    same file under `/var/lib/hush`.
@@ -155,13 +154,13 @@ Before the window, in the host's config branch:
    `config.services.hush.socketPath` (`/run/hush/cred.sock`). A consumer that
    called `/status`, `/refresh/<name>` or the sign-in routes on the old socket
    moves to the admin socket or the drop box. figaro's providers call only
-   `GET /cred/<name>` and move as they are. rou2 does not: it posts
+   `GET /cred/<name>` and move as they are. The router does not: it posts
    `/refresh/<name>` on its minter socket to re-mint after an upstream 401,
-   and `rou2 refresh` and `rou2 login` post `/refresh` and the sign-in routes
+   and the router's refresh and login commands post `/refresh` and the sign-in routes
    there. On `/run/hush/cred.sock` those answer 404, so a 401 re-mint
-   silently returns the cached bearer. Put rou2 in `dropUsers` as well as
-   `credUsers`, and set rou2's `minter_socket = /run/hush/cred.sock` and
-   `minter_control_socket = /run/hush/drop.sock`. A host whose rou2 lacks
+   silently returns the cached bearer. Put `router` in `dropUsers` as well as
+   `credUsers`, and set the router's `minter_socket = /run/hush/cred.sock` and
+   `minter_control_socket = /run/hush/drop.sock`. A host whose router lacks
    `minter_control_socket` stays on `services.hush-cred` until it has it.
 3. Declare the old `socketGroup` group elsewhere if anything still uses it.
 
@@ -182,7 +181,7 @@ sudo /nix/store/<system>/bin/switch-to-configuration switch
 # 4. Check: the same uid, the state where the new minter reads it, a token without a new sign-in.
 test "$(id -u hush)" = 476
 sudo runuser -u hush -- curl -s --unix-socket /run/hush/admin.sock http://hush/status
-sudo runuser -u rou2 -- curl -s --unix-socket /run/hush/cred.sock http://hush/cred/anthropic-max | jq -r .expires_at
+sudo runuser -u router -- curl -s --unix-socket /run/hush/cred.sock http://hush/cred/anthropic-main | jq -r .expires_at
 ```
 
 The old socket node stays in `/run/hush-cred` until reboot, answering nothing;

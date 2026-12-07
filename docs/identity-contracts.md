@@ -15,9 +15,9 @@ A SPIFFE ID is `spiffe://<trust domain>/<path>`.
 
 | identity | path | issued to |
 |---|---|---|
-| node | `/node/<node>` | a machine, its hush and its figaro node door |
+| node | `/node/<node>` | a machine, its hush and its figaro node endpoint |
 | unit | `/node/<node>/unit/<systemd unit>` | a process attested to a system unit on that node |
-| instance | `/node/<node>/unit/<template>.<type>/<instance>` | a process in an instanced unit (`figaro-valet@gluck.service` is `/unit/figaro-valet.service/gluck`); an instance that is not a plain segment falls back to the uid identity |
+| instance | `/node/<node>/unit/<template>.<type>/<instance>` | a process in an instanced unit (`figaro-valet@alice.service` is `/unit/figaro-valet.service/alice`); an instance that is not a plain segment falls back to the uid identity |
 | uid | `/node/<node>/uid/<uid>` | a process attested only by its uid |
 | sandbox | `/node/<node>/unit/<template>.service/<name>` | a process in the payload of a sandbox machine (section 1.1); the instance form, with the machine's `-g<generation>` stripped |
 | figaro | `/node/<node>/figaro/<aria id>` | a figaro, when the node's figaro vouches for it |

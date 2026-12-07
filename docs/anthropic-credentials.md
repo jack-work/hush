@@ -1,15 +1,15 @@
-# Anthropic Max credentials for rou2
+# Anthropic Max credentials for a gateway
 
 The system credential minter can own a fresh Claude Max sign-in. This is separate from figaro's own Anthropic login in the per-user hush agent: a minter instance is its own sign-in with its own refresh chain, never a copy of another.
 
 Add a private instance to the credential configuration:
 
 ```toml
-[instances.anthropic-max]
+[instances.anthropic-main]
 kind = "anthropic"
 ```
 
-The Nix module accepts `services.hush.instances.anthropic-max.kind = "anthropic"`. Every other field is filled in and pinned, and an override is refused when the config loads:
+The Nix module accepts `services.hush.instances.anthropic-main.kind = "anthropic"`. Every other field is filled in and pinned, and an override is refused when the config loads:
 
 | field | value |
 |---|---|
@@ -29,21 +29,21 @@ The existing OAuth Manager remains the only refresh mechanism. It serializes ref
 
 A credential file written under any config other than the pinned one is not served and its refresh token is never spent: the reply is 503 `sign-in needed`, and `GET /status` reports it `stale` with the same reason.
 
-`GET /cred/anthropic-max` returns `{"name","token","expires_at"}`, as before. The peer UID gate is unchanged.
+`GET /cred/anthropic-main` returns `{"name","token","expires_at"}`, as before. The peer UID gate is unchanged.
 
 ## Sign-in
 
 Two ways, both a fresh browser login by the account owner. Neither is for an agent to run.
 
-Remote, from rou2 (the route the `rou2 login` command uses): `POST /login-start/<name>` returns `{"status":"started","authorize_url","handle"}`. The URL carries an S256 challenge and a state independent of the verifier and the handle. The human opens it, signs in, and pastes the `code#state` Anthropic shows. `POST /login-complete/<name>` with `{"handle","code"}` checks the pasted state against this login's before any code is spent, exchanges it, and stores the pair through the persist path. A foreign or malformed paste answers 400 and spends nothing; the pending login stays open for its five minutes. A refused code leaves the live chain as it was. The handle works once.
+Remote, from the gateway (the route its login command uses): `POST /login-start/<name>` returns `{"status":"started","authorize_url","handle"}`. The URL carries an S256 challenge and a state independent of the verifier and the handle. The human opens it, signs in, and pastes the `code#state` Anthropic shows. `POST /login-complete/<name>` with `{"handle","code"}` checks the pasted state against this login's before any code is spent, exchanges it, and stores the pair through the persist path. A foreign or malformed paste answers 400 and spends nothing; the pending login stays open for its five minutes. A refused code leaves the live chain as it was. The handle works once.
 
-Local, on the host as the minter's uid: `sudo runuser -u hush -- hush-cred login anthropic-max`, with the service and its sockets stopped ([hush-system-service.md](hush-system-service.md)), pasting `code#state` at the hidden prompt. `--replace` signs over a live credential.
+Local, on the host as the minter's uid: `sudo runuser -u hush -- hush-cred login anthropic-main`, with the service and its sockets stopped ([hush-system-service.md](hush-system-service.md)), pasting `code#state` at the hidden prompt. `--replace` signs over a live credential.
 
 Never copy figaro's Anthropic chain into this service, and never run `claude` or figaro against the same grant: two consumers of one refresh chain strand it.
 
 ## Refresh checkpoint
 
-`POST /refresh/anthropic-max` answers `{"ready":true,"refreshed":true}` and nothing else, on the same peer gate.
+`POST /refresh/anthropic-main` answers `{"ready":true,"refreshed":true}` and nothing else, on the same peer gate.
 
 ## What is proved
 

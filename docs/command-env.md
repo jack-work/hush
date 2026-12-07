@@ -9,9 +9,9 @@ A command's compatibility facts belong to the command, not to the box it runs
 on. `[env]` is where they go.
 
 ```toml
-description = "garage S3 on spain"
+description = "S3-compatible object storage"
 exec = "/usr/bin/aws"
-args = ["--endpoint-url", "https://s3.kelliher.info", "--region", "spain"]
+args = ["--endpoint-url", "https://s3.example.org", "--region", "example-1"]
 
 [env]
 AWS_REQUEST_CHECKSUM_CALCULATION = "WHEN_REQUIRED"

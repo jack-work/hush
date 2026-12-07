@@ -65,6 +65,28 @@ func TestLoginExchangesThePastedCodeAndTheServerServesIt(t *testing.T) {
 	}
 }
 
+func TestPasteLoginKeepsTheVerifierOutOfTheAuthorizeURL(t *testing.T) {
+	r, l, out := loginRig(t)
+	var exchange map[string]string
+	r.ep.setAnswer(func(_ int64, req *http.Request) (int, string) {
+		body, _ := io.ReadAll(req.Body)
+		json.Unmarshal(body, &exchange)
+		return 200, `{"access_token":"at-login","refresh_token":"rt-login-abcdefgh","expires_in":28800}`
+	})
+	state := ""
+	l.ReadCode = func(string) (string, error) { state = stateFromURL(t, out.String()); return "the-code#" + state, nil }
+	if err := l.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	verifier := exchange["code_verifier"]
+	if verifier == "" || state == verifier || exchange["state"] != state {
+		t.Fatalf("state %q, exchange %v", state, exchange)
+	}
+	if strings.Contains(out.String(), verifier) {
+		t.Fatalf("the verifier was shown before the token request: %s", out.String())
+	}
+}
+
 func TestLoginRefusesAStateFromAnotherLogin(t *testing.T) {
 	r, l, _ := loginRig(t)
 	l.ReadCode = func(string) (string, error) { return "the-code#not-this-one", nil }

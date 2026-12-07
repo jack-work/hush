@@ -5,7 +5,6 @@ package credserve
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,10 +12,8 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -118,27 +115,18 @@ func (l *Login) pasteLogin(ctx context.Context, in Instance) (oauth.Tokens, erro
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	q := url.Values{
-		"code":                  {"true"},
-		"client_id":             {in.ClientID},
-		"response_type":         {"code"},
-		"redirect_uri":          {in.RedirectURI},
-		"scope":                 {in.Scopes},
-		"code_challenge":        {pkce.Challenge},
-		"code_challenge_method": {"S256"},
-		"state":                 {pkce.Verifier},
+	state, err := oauth.Nonce()
+	if err != nil {
+		return oauth.Tokens{}, err
 	}
-	fmt.Fprintf(l.Out, "Open this URL, sign in, and paste the code it shows:\n\n  %s?%s\n\n", in.AuthorizeURL, q.Encode())
+	fmt.Fprintf(l.Out, "Open this URL, sign in, and paste the code it shows:\n\n  %s\n\n", oauth.PasteAuthorizeURL(in.AuthorizeURL, in.ClientID, in.RedirectURI, in.Scopes, pkce, state))
 	raw, err := l.ReadCode("code#state: ")
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	code, state, found := strings.Cut(strings.TrimSpace(raw), "#")
-	if !found || code == "" || state == "" {
-		return oauth.Tokens{}, errors.New("expected code#state")
-	}
-	if state != pkce.Verifier {
-		return oauth.Tokens{}, errors.New("the pasted state is not this login's")
+	code, err := oauth.PastedCode(raw, state)
+	if err != nil {
+		return oauth.Tokens{}, err
 	}
 	return exchangeCode(ctx, l.Client, in, code, state, pkce.Verifier)
 }
@@ -151,7 +139,7 @@ func (l *Login) anthropicLogin(ctx context.Context, in Instance) (oauth.Tokens, 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	state, err := loginNonce()
+	state, err := oauth.Nonce()
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
@@ -160,28 +148,15 @@ func (l *Login) anthropicLogin(ctx context.Context, in Instance) (oauth.Tokens, 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	code, pasted, found := strings.Cut(strings.TrimSpace(raw), "#")
-	if !found || code == "" || pasted == "" {
-		return oauth.Tokens{}, errors.New("expected code#state")
+	code, err := oauth.PastedCode(raw, state)
+	if err != nil {
+		return oauth.Tokens{}, err
 	}
-	if subtle.ConstantTimeCompare([]byte(pasted), []byte(state)) != 1 {
-		return oauth.Tokens{}, errors.New("the pasted state is not this login's")
-	}
-	return oauth.ExchangeAnthropicCode(ctx, l.Client, code, pasted, pkce.Verifier)
+	return oauth.ExchangeAnthropicCode(ctx, l.Client, code, state, pkce.Verifier)
 }
 
 func anthropicAuthorizeURL(pkce oauth.PKCE, state string) string {
-	q := url.Values{
-		"code":                  {"true"},
-		"client_id":             {oauth.AnthropicClientID},
-		"response_type":         {"code"},
-		"redirect_uri":          {oauth.AnthropicRedirectURI},
-		"scope":                 {oauth.AnthropicScopes},
-		"code_challenge":        {pkce.Challenge},
-		"code_challenge_method": {"S256"},
-		"state":                 {state},
-	}
-	return oauth.AnthropicAuthorizeURL + "?" + q.Encode()
+	return oauth.PasteAuthorizeURL(oauth.AnthropicAuthorizeURL, oauth.AnthropicClientID, oauth.AnthropicRedirectURI, oauth.AnthropicScopes, pkce, state)
 }
 
 func exchangeCode(ctx context.Context, c *http.Client, in Instance, code, state, verifier string) (oauth.Tokens, error) {
@@ -206,7 +181,7 @@ func exchangeCode(ctx context.Context, c *http.Client, in Instance, code, state,
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return oauth.Tokens{}, fmt.Errorf("token exchange %d: %s", resp.StatusCode, oauth.EndpointDetail(raw, code, verifier))
+		return oauth.Tokens{}, fmt.Errorf("token exchange %d: %s", resp.StatusCode, oauth.EndpointDetail(raw, code, verifier, state))
 	}
 	var parsed struct {
 		AccessToken  string `json:"access_token"`

@@ -3,9 +3,7 @@ package credserve
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -36,14 +34,6 @@ func controlBody(r *http.Request, target any, empty bool) bool {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target) == nil && decoder.Decode(new(any)) == io.EOF
-}
-
-func loginNonce() (string, error) {
-	var value [32]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(value[:]), nil
 }
 
 func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
@@ -159,13 +149,13 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance, por
 		writeError(w, 503, "login_failed", "login failed")
 		return
 	}
-	handle, err := loginNonce()
+	handle, err := oauth.Nonce()
 	if err != nil {
 		s.mgr.CancelLogin(name)
 		writeError(w, 503, "login_failed", "login failed")
 		return
 	}
-	state, err := loginNonce()
+	state, err := oauth.Nonce()
 	if err != nil {
 		s.mgr.CancelLogin(name)
 		writeError(w, 503, "login_failed", "login failed")
@@ -207,13 +197,13 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 	state := ""
 	switch in.Kind {
 	case KindAnthropic:
-		var found bool
-		code, state, found = strings.Cut(strings.TrimSpace(code), "#")
-		if !found || code == "" || state == "" || strings.ContainsAny(code+state, " \t\r\n\x00") || subtle.ConstantTimeCompare([]byte(state), []byte(pending.state)) != 1 {
+		var err error
+		if code, err = oauth.PastedCode(code, pending.state); err != nil {
 			s.mu.Unlock()
 			writeError(w, 400, "invalid_login", "login refused")
 			return
 		}
+		state = pending.state
 	case KindAntigravity:
 		var ok bool
 		if code, ok = antigravityCallbackCode(code, pending.state, pending.redirect); !ok {

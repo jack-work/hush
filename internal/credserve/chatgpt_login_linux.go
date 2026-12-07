@@ -2,9 +2,7 @@ package credserve
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -28,11 +26,10 @@ func (l *Login) chatGPT(ctx context.Context, in Instance) (oauth.Tokens, error) 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	random := make([]byte, 32)
-	if _, err = rand.Read(random); err != nil {
+	state, err := oauth.Nonce()
+	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	state := base64.RawURLEncoding.EncodeToString(random)
 	listen := l.Listen
 	if listen == nil {
 		listen = net.Listen

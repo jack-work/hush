@@ -57,7 +57,7 @@ func (s *Server) startDeviceLogin(w http.ResponseWriter, r *http.Request, name s
 		s.writeOperationError(w, name, err)
 		return
 	}
-	handle, err := loginNonce()
+	handle, err := oauth.Nonce()
 	if err != nil {
 		s.mgr.CancelLogin(name)
 		s.mu.Unlock()

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
@@ -34,9 +33,9 @@ var oauthLoginCmd = &cobra.Command{
 	Use:   "login <name>",
 	Short: "Run the OAuth authorization-code flow and register the result",
 	Long: `Drive a full PKCE-based OAuth login: generate a verifier+challenge, open
-the authorize URL in a browser, prompt for the authorization code, exchange
-it at the token endpoint, and register the resulting tokens with the hush
-agent.
+the authorize URL in a browser, prompt for the code#state the provider
+shows, exchange the code at the token endpoint, and register the resulting
+tokens with the hush agent. The pasted state must be this login's.
 
 After login, the agent owns the credential and will refresh it proactively.`,
 	Args: cobra.ExactArgs(1),
@@ -78,46 +77,12 @@ func runOAuthLogin(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	pkce, err := oauth.GeneratePKCE()
+	login, err := readPastedLogin(reader, os.Stderr, openBrowser, authURL, clientID, redirURI, scopes)
 	if err != nil {
-		return fmt.Errorf("generate PKCE: %w", err)
+		return err
 	}
 
-	params := url.Values{
-		"code":                  {"true"},
-		"client_id":             {clientID},
-		"response_type":         {"code"},
-		"redirect_uri":          {redirURI},
-		"scope":                 {scopes},
-		"code_challenge":        {pkce.Challenge},
-		"code_challenge_method": {"S256"},
-		"state":                 {pkce.Verifier},
-	}
-	authorizeFullURL := authURL + "?" + params.Encode()
-
-	fmt.Fprintln(os.Stderr, "Opening browser for login...")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  "+authorizeFullURL)
-	fmt.Fprintln(os.Stderr)
-	openBrowser(authorizeFullURL)
-
-	fmt.Fprint(os.Stderr, "Paste the authorization code: ")
-	codeInput, err := reader.ReadString('\n')
-	if err != nil {
-		return fmt.Errorf("read code: %w", err)
-	}
-	codeInput = strings.TrimSpace(codeInput)
-
-	// Anthropic-style: the callback returns "code#state". Other providers
-	// might return just the code — handle either.
-	code := codeInput
-	state := pkce.Verifier
-	if parts := strings.SplitN(codeInput, "#", 2); len(parts) == 2 {
-		code = parts[0]
-		state = parts[1]
-	}
-
-	tokens, err := exchangeCode(tokURL, clientID, code, state, redirURI, pkce.Verifier)
+	tokens, err := exchangeCode(tokURL, clientID, login.code, login.state, redirURI, login.verifier)
 	if err != nil {
 		return err
 	}
@@ -139,6 +104,34 @@ func runOAuthLogin(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(os.Stderr, "Logged in. Registered %q with the hush agent (access token expires in %d seconds).\n",
 		name, tokens.expiresIn)
 	return nil
+}
+
+type pastedLogin struct {
+	code, state, verifier string
+}
+
+func readPastedLogin(in *bufio.Reader, out io.Writer, open func(string), authURL, clientID, redirURI, scopes string) (pastedLogin, error) {
+	pkce, err := oauth.GeneratePKCE()
+	if err != nil {
+		return pastedLogin{}, fmt.Errorf("generate PKCE: %w", err)
+	}
+	state, err := oauth.Nonce()
+	if err != nil {
+		return pastedLogin{}, fmt.Errorf("generate state: %w", err)
+	}
+	target := oauth.PasteAuthorizeURL(authURL, clientID, redirURI, scopes, pkce, state)
+	fmt.Fprintf(out, "Opening browser for login...\n\n  %s\n\n", target)
+	open(target)
+	fmt.Fprint(out, "Paste the code#state: ")
+	line, err := in.ReadString('\n')
+	if err != nil {
+		return pastedLogin{}, fmt.Errorf("read code: %w", err)
+	}
+	code, err := oauth.PastedCode(line, state)
+	if err != nil {
+		return pastedLogin{}, err
+	}
+	return pastedLogin{code: code, state: state, verifier: pkce.Verifier}, nil
 }
 
 type rawTokens struct {

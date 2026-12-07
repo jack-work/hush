@@ -62,7 +62,7 @@ func (l *Login) antigravityLogin(ctx context.Context, in Instance) (oauth.Tokens
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	state, err := loginNonce()
+	state, err := oauth.Nonce()
 	if err != nil {
 		return oauth.Tokens{}, err
 	}

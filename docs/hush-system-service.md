@@ -104,7 +104,8 @@ name   = "anthropic-work"
 
 ## The old name, `services.hush-cred`
 
-`services.hush-cred` (and `nixosModules.hush-cred`) stays for one release and
+`services.hush-cred` (and `nixosModules.hush-cred`) is still shipped, though
+it was meant to last one release; it goes once no host uses it. It
 renders exactly what it rendered before: user `hush-cred`, `/var/lib/hush-cred`,
 `/run/hush-cred/cred.sock` (0660, group `socketGroup`) for `allowUser`, and the
 units `hush-cred.service`, `hush-cred.socket`, `hush-cred-<principal>.socket`,

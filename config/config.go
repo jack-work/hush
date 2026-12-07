@@ -53,6 +53,8 @@ type UnlockConfig struct {
 	// not be readable by group or other; a single trailing newline is
 	// stripped from its contents.
 	File string
+
+	Credential string
 }
 
 // KeyringConfig identifies the OS-keyring entry holding the hush
@@ -201,10 +203,11 @@ type fileConfig struct {
 	MaxTTL   string `toml:"max_ttl"`
 	Identity string `toml:"identity"`
 	Unlock   struct {
-		Method  string   `toml:"method"`
-		Exec    []string `toml:"exec"`
-		File    string   `toml:"file"`
-		Keyring struct {
+		Method     string   `toml:"method"`
+		Exec       []string `toml:"exec"`
+		File       string   `toml:"file"`
+		Credential string   `toml:"credential"`
+		Keyring    struct {
 			Service string `toml:"service"`
 			Account string `toml:"account"`
 		} `toml:"keyring"`
@@ -255,6 +258,8 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 	if !named || f.Unlock.Keyring.Service == "" {
 		f.Unlock.Keyring.Service = defaultKeyringService(cfgDir)
 	}
+	overrideFromEnv("HUSH_UNLOCK_METHOD", &f.Unlock.Method)
+	overrideFromEnv("HUSH_UNLOCK_CREDENTIAL", &f.Unlock.Credential)
 
 	ttl, err := time.ParseDuration(f.TTL)
 	if err != nil {
@@ -280,6 +285,8 @@ func loadFromDirs(cfgDir, sDir, rDir string) (*Config, error) {
 			Keyring: KeyringConfig{Service: f.Unlock.Keyring.Service, Account: f.Unlock.Keyring.Account, Named: named},
 			Exec:    f.Unlock.Exec,
 			File:    f.Unlock.File,
+
+			Credential: f.Unlock.Credential,
 		},
 	}, nil
 }

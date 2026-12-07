@@ -105,8 +105,10 @@ func New(cfg config.UnlockConfig, hooks Hooks) (Unlocker, error) {
 		return &execUnlocker{argv: cfg.Exec}, nil
 	case "file":
 		return &fileUnlocker{path: cfg.File}, nil
+	case "credential":
+		return &credentialUnlocker{name: cfg.Credential}, nil
 	default:
-		return nil, fmt.Errorf("unknown unlock method %q (valid: auto, passphrase, keyring, exec, file)", cfg.Method)
+		return nil, fmt.Errorf("unknown unlock method %q (valid: auto, passphrase, keyring, exec, file, credential)", cfg.Method)
 	}
 }
 

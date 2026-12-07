@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"filippo.io/age"
@@ -52,5 +55,44 @@ func TestKeyringCheckExitCodes(t *testing.T) {
 		if got := keyringCheckExit(p); got != code {
 			t.Errorf("%s exits %d, want %d", p, got, code)
 		}
+	}
+}
+
+func TestAgentUnlocksFromALoadedSystemdCredential(t *testing.T) {
+	key, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "identity.age")
+	if err := identity.EncryptToFile([]byte(key.String()+"\n"), path, "lantern quay 9"); err != nil {
+		t.Fatal(err)
+	}
+	creds := t.TempDir()
+	if err := os.WriteFile(filepath.Join(creds, "hush.passphrase"), []byte("lantern quay 9"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CREDENTIALS_DIRECTORY", creds)
+	saved := cfg
+	t.Cleanup(func() { cfg = saved })
+	cfg = &config.Config{IdentityFile: path, Unlock: config.UnlockConfig{Method: "credential", Credential: "hush.passphrase"}}
+
+	id, err := promptAndUnlock(context.Background(), path)
+	if err != nil {
+		t.Fatalf("unlock from the credential: %v", err)
+	}
+	id.Zero()
+
+	if err := os.Chmod(filepath.Join(creds, "hush.passphrase"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(creds, "hush.passphrase"), []byte("lantern quay 8"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	_, err = promptAndUnlock(context.Background(), path)
+	if err == nil {
+		t.Fatal("a wrong sealed passphrase unlocked the identity")
+	}
+	if hint := unlockHint(err); !strings.Contains(hint, "systemd credential") {
+		t.Fatalf("hint for a wrong credential = %q", hint)
 	}
 }

@@ -222,6 +222,8 @@ func unlockHint(err error) string {
 			cfg.Unlock.Keyring.Service, cfg.Unlock.Keyring.Account)
 	case "exec":
 		source = fmt.Sprintf("The passphrase came from %s.", strings.Join(cfg.Unlock.Exec, " "))
+	case "credential":
+		source = fmt.Sprintf("The passphrase came from the systemd credential %q. Seal it again with the\none you gave `hush init`, then restart the unit.", cfg.Unlock.Credential)
 	default:
 		source = "The passphrase you typed does not match this identity."
 	}

@@ -258,3 +258,16 @@ func TestMaxTTLUnsetIsZeroSoTheTTLStaysAHardLifetime(t *testing.T) {
 		t.Fatal("an unparseable max_ttl was accepted")
 	}
 }
+
+func TestUnlockMethodAndCredentialFromEnv(t *testing.T) {
+	dir := write(t, t.TempDir(), "[unlock]\nmethod = \"keyring\"\n")
+	t.Setenv("HUSH_UNLOCK_METHOD", "credential")
+	t.Setenv("HUSH_UNLOCK_CREDENTIAL", "hush.passphrase")
+	cfg, err := loadFromDirs(dir, dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Unlock.Method != "credential" || cfg.Unlock.Credential != "hush.passphrase" {
+		t.Fatalf("unlock = %+v; want the unit's env to beat the file", cfg.Unlock)
+	}
+}

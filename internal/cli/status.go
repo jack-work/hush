@@ -173,6 +173,11 @@ func describeUnlock(u config.UnlockConfig) string {
 			return "file (path not set: misconfigured)"
 		}
 		return fmt.Sprintf("file %s", u.File)
+	case "credential":
+		if u.Credential == "" {
+			return "credential (name not set: misconfigured)"
+		}
+		return fmt.Sprintf("systemd credential %q", u.Credential)
 	default:
 		return fmt.Sprintf("%s (unknown method)", method)
 	}

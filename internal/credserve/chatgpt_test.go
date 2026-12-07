@@ -63,7 +63,7 @@ func TestChatGPTLoopbackPKCEAndAtomicMinterTuple(t *testing.T) {
 	for _, mode := range []string{"success", "state", "cancel", "occupied"} {
 		t.Run(mode, func(t *testing.T) {
 			r, l, _ := loginRig(t)
-			in := (Instance{Kind: KindChatGPT}).chatGPTDefaults()
+			in := (Instance{Kind: oauth.GrantChatGPT}).pinnedDefaults()
 			r.cfg.Instances[instName] = in
 			out := loginOutput{url: make(chan string, 1)}
 			l.Out = out

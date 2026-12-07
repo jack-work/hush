@@ -42,7 +42,7 @@ func (r anthropicRouting) RoundTrip(req *http.Request) (*http.Response, error) {
 func anthropicRig(t *testing.T, seed oauth.Tokens) (*rig, *http.Client) {
 	t.Helper()
 	r := newRig(t, oauth.Tokens{})
-	in := (Instance{Kind: KindAnthropic}).anthropicDefaults()
+	in := (Instance{Kind: oauth.GrantAnthropic}).pinnedDefaults()
 	delete(r.cfg.Instances, instName)
 	r.cfg.Instances[maxName] = in
 	target, _ := url.Parse(r.ep.srv.URL)
@@ -129,7 +129,7 @@ func TestAnthropicStateWrittenForAnotherConfigIsNotServed(t *testing.T) {
 	if err := r.mgr.Register(foreign, seedTokens(3600)); err != nil {
 		t.Fatal(err)
 	}
-	r.cfg.Instances[maxName] = (Instance{Kind: KindAnthropic}).anthropicDefaults()
+	r.cfg.Instances[maxName] = (Instance{Kind: oauth.GrantAnthropic}).pinnedDefaults()
 	for _, path := range []string{"/cred/", "/refresh/"} {
 		req, _ := http.NewRequest(http.MethodGet, "http://minter"+path+maxName, nil)
 		if path == "/refresh/" {

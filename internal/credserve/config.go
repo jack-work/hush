@@ -4,6 +4,7 @@ package credserve
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"filippo.io/age"
@@ -20,11 +22,8 @@ import (
 )
 
 const (
-	KindAnthropic    = "anthropic"
 	KindRefreshToken = "refresh_token"
 	KindCopilot      = "copilot"
-	KindChatGPT      = "chatgpt"
-	KindAntigravity  = "antigravity"
 )
 
 type Instance struct {
@@ -117,20 +116,11 @@ func ParseConfig(data []byte) (*Config, error) {
 		return nil, errors.New("cred config: no instances")
 	}
 	for name, in := range c.Instances {
-		switch in.Kind {
-		case KindChatGPT:
-			in = in.chatGPTDefaults()
-			c.Instances[name] = in
-		case KindAnthropic:
-			in = in.anthropicDefaults()
-			c.Instances[name] = in
-		case KindAntigravity:
-			in = in.antigravityDefaults()
-			c.Instances[name] = in
-		case KindGitHubApp:
+		in = in.pinnedDefaults()
+		if in.Kind == KindGitHubApp {
 			in = in.githubAppDefaults()
-			c.Instances[name] = in
 		}
+		c.Instances[name] = in
 		if err := in.validate(name); err != nil {
 			return nil, err
 		}
@@ -219,29 +209,18 @@ func (in Instance) validate(name string) error {
 	if len(in.Command) > 0 || in.Timeout != "" {
 		return fail("command and timeout belong to kind %q", KindExec)
 	}
-	if in.ClientSecretFile != "" && (in.Kind != KindAntigravity || !filepath.IsAbs(in.ClientSecretFile)) {
-		return fail("client_secret_file belongs to kind %q and must be an absolute path", KindAntigravity)
+	p, pinned := oauth.PinnedProvider(in.Kind)
+	if in.ClientSecretFile != "" && (!pinned || !p.ClientSecret || !filepath.IsAbs(in.ClientSecretFile)) {
+		return fail("client_secret_file belongs to kind %s and must be an absolute path", clientSecretKinds())
 	}
-	if in.Kind == KindChatGPT {
-		if in.AuthorizeURL != oauth.ChatGPTAuthorizeURL || in.TokenURL != oauth.ChatGPTTokenURL || in.ClientID != oauth.ChatGPTClientID || in.RedirectURI != oauth.ChatGPTRedirectURI || in.Scopes != oauth.ChatGPTScopes || in.DeviceURL != "" || in.GitHubTokenURL != "" {
-			return fail("ChatGPT endpoints, client and callback are pinned")
+	if pinned {
+		if !p.Pinned(in.OAuthConfig(name)) || in.DeviceURL != "" || in.GitHubTokenURL != "" {
+			return fail("%s endpoints, client, callback and scopes are pinned", p.Label)
 		}
 		return nil
 	}
 	if in.ClientID == "" {
 		return fail("client_id is required")
-	}
-	if in.Kind == KindAnthropic {
-		if in.AuthorizeURL != oauth.AnthropicAuthorizeURL || in.TokenURL != oauth.AnthropicTokenURL || in.ClientID != oauth.AnthropicClientID || in.RedirectURI != oauth.AnthropicRedirectURI || in.Scopes != oauth.AnthropicScopes || in.DeviceURL != "" || in.GitHubTokenURL != "" {
-			return fail("Anthropic endpoints, client, callback and scopes are pinned")
-		}
-		return nil
-	}
-	if in.Kind == KindAntigravity {
-		if in.AuthorizeURL != oauth.AntigravityAuthorizeURL || in.TokenURL != oauth.AntigravityTokenURL || in.ClientID != oauth.AntigravityClientID || in.RedirectURI != oauth.AntigravityRedirectURI || in.Scopes != oauth.AntigravityScopes || in.DeviceURL != "" || in.GitHubTokenURL != "" {
-			return fail("Antigravity endpoints, client, callback and scopes are pinned")
-		}
-		return nil
 	}
 	need := map[string]string{"token_url": in.TokenURL}
 	switch in.Kind {
@@ -258,7 +237,7 @@ func (in Instance) validate(name string) error {
 			return fail("authorize_url and redirect_uri belong to kind %q", KindRefreshToken)
 		}
 	default:
-		return fail("kind must be %q, %q, %q, %q, %q, %q or %q, not %q", KindAnthropic, KindAntigravity, KindRefreshToken, KindCopilot, KindChatGPT, KindExec, KindGitHubApp, in.Kind)
+		return fail("kind must be one of %s, not %q", kindNames(), in.Kind)
 	}
 	for key, raw := range need {
 		if raw == "" {
@@ -296,21 +275,41 @@ func (in Instance) OAuthConfig(name string) oauth.Config {
 		c.Grant = oauth.GrantRefreshToken
 	case KindCopilot:
 		c.Grant = oauth.GrantCopilot
-	case KindChatGPT:
-		c.AuthorizeURL = in.AuthorizeURL
-		c.RedirectURI = in.RedirectURI
-		c.Grant = oauth.GrantChatGPT
-	case KindAnthropic:
-		c.AuthorizeURL = in.AuthorizeURL
-		c.RedirectURI = in.RedirectURI
-		c.Grant = oauth.GrantAnthropic
-	case KindAntigravity:
-		c.AuthorizeURL = in.AuthorizeURL
-		c.RedirectURI = in.RedirectURI
-		c.Grant = oauth.GrantAntigravity
-		c.ClientSecretFile = in.ClientSecretFile
+	default:
+		if p, ok := oauth.PinnedProvider(in.Kind); ok {
+			c.AuthorizeURL = in.AuthorizeURL
+			c.RedirectURI = in.RedirectURI
+			c.Grant = p.Grant
+			if p.ClientSecret {
+				c.ClientSecretFile = in.ClientSecretFile
+			}
+		}
 	}
 	return c
+}
+
+func kindNames() string {
+	var kinds []string
+	for _, p := range oauth.PinnedProviders() {
+		kinds = append(kinds, strconv.Quote(p.Grant))
+	}
+	kinds = append(kinds, strconv.Quote(KindRefreshToken), strconv.Quote(KindCopilot), strconv.Quote(KindExec), strconv.Quote(KindGitHubApp))
+	return strings.Join(kinds, ", ")
+}
+
+func clientSecretKinds() string {
+	var kinds []string
+	for _, p := range oauth.PinnedProviders() {
+		if p.ClientSecret {
+			kinds = append(kinds, strconv.Quote(p.Grant))
+		}
+	}
+	return strings.Join(kinds, " or ")
+}
+
+func (in Instance) LoopbackLogin() bool {
+	p, ok := oauth.PinnedProvider(in.Kind)
+	return ok && p.Callback == oauth.CallbackLoopback
 }
 
 func (in Instance) egressURLs() []string {
@@ -347,59 +346,15 @@ func hostPort(u *url.URL) string {
 	return strings.ToLower(u.Hostname()) + ":" + port
 }
 
-func (in Instance) chatGPTDefaults() Instance {
-	if in.AuthorizeURL == "" {
-		in.AuthorizeURL = oauth.ChatGPTAuthorizeURL
+func (in Instance) pinnedDefaults() Instance {
+	p, ok := oauth.PinnedProvider(in.Kind)
+	if !ok {
+		return in
 	}
-	if in.TokenURL == "" {
-		in.TokenURL = oauth.ChatGPTTokenURL
-	}
-	if in.ClientID == "" {
-		in.ClientID = oauth.ChatGPTClientID
-	}
-	if in.RedirectURI == "" {
-		in.RedirectURI = oauth.ChatGPTRedirectURI
-	}
-	if in.Scopes == "" {
-		in.Scopes = oauth.ChatGPTScopes
-	}
-	return in
-}
-
-func (in Instance) anthropicDefaults() Instance {
-	if in.AuthorizeURL == "" {
-		in.AuthorizeURL = oauth.AnthropicAuthorizeURL
-	}
-	if in.TokenURL == "" {
-		in.TokenURL = oauth.AnthropicTokenURL
-	}
-	if in.ClientID == "" {
-		in.ClientID = oauth.AnthropicClientID
-	}
-	if in.RedirectURI == "" {
-		in.RedirectURI = oauth.AnthropicRedirectURI
-	}
-	if in.Scopes == "" {
-		in.Scopes = oauth.AnthropicScopes
-	}
-	return in
-}
-
-func (in Instance) antigravityDefaults() Instance {
-	if in.AuthorizeURL == "" {
-		in.AuthorizeURL = oauth.AntigravityAuthorizeURL
-	}
-	if in.TokenURL == "" {
-		in.TokenURL = oauth.AntigravityTokenURL
-	}
-	if in.ClientID == "" {
-		in.ClientID = oauth.AntigravityClientID
-	}
-	if in.RedirectURI == "" {
-		in.RedirectURI = oauth.AntigravityRedirectURI
-	}
-	if in.Scopes == "" {
-		in.Scopes = oauth.AntigravityScopes
-	}
+	in.AuthorizeURL = cmp.Or(in.AuthorizeURL, p.AuthorizeURL)
+	in.TokenURL = cmp.Or(in.TokenURL, p.TokenURL)
+	in.ClientID = cmp.Or(in.ClientID, p.ClientID)
+	in.RedirectURI = cmp.Or(in.RedirectURI, p.RedirectURI)
+	in.Scopes = cmp.Or(in.Scopes, p.Scopes)
 	return in
 }

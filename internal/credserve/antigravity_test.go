@@ -43,7 +43,7 @@ func (r antigravityRouting) RoundTrip(req *http.Request) (*http.Response, error)
 func antigravityRig(t *testing.T, seed oauth.Tokens) (*rig, *http.Client) {
 	t.Helper()
 	r := newRig(t, oauth.Tokens{})
-	in := (Instance{Kind: KindAntigravity}).antigravityDefaults()
+	in := (Instance{Kind: oauth.GrantAntigravity}).pinnedDefaults()
 	delete(r.cfg.Instances, instName)
 	r.cfg.Instances[geminiName] = in
 	target, _ := url.Parse(r.ep.srv.URL)
@@ -150,7 +150,7 @@ func TestAntigravityStateWrittenForAnotherConfigIsNotServed(t *testing.T) {
 	if err := r.mgr.Register(foreign, seedTokens(3600)); err != nil {
 		t.Fatal(err)
 	}
-	r.cfg.Instances[geminiName] = (Instance{Kind: KindAntigravity}).antigravityDefaults()
+	r.cfg.Instances[geminiName] = (Instance{Kind: oauth.GrantAntigravity}).pinnedDefaults()
 	resp, err := r.client.Get("http://minter/cred/" + geminiName)
 	if err != nil {
 		t.Fatal(err)

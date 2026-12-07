@@ -309,7 +309,7 @@ func runCredLogin(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%s is kind %q: hush keeps no sign-in for it", args[0], in.Kind)
 	}
 	read := credReadCode
-	if read == nil && conf.Instances[args[0]].Kind != credserve.KindChatGPT {
+	if read == nil && !conf.Instances[args[0]].LoopbackLogin() {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return errors.New("stdin is not a terminal: the code is read from a terminal only")
 		}

@@ -285,13 +285,11 @@ func (s *Server) answer(w http.ResponseWriter, name string) {
 
 func (s *Server) pinnedStale(name string, l oauth.Lease) bool {
 	in := s.cfg.Instances[name]
-	switch in.Kind {
-	case KindChatGPT:
-		return !oauth.ValidAccountID(l.AccountID) || l.Config != in.OAuthConfig(name)
-	case KindAnthropic, KindAntigravity:
-		return l.Config != in.OAuthConfig(name)
+	p, ok := oauth.PinnedProvider(in.Kind)
+	if !ok {
+		return false
 	}
-	return false
+	return p.AccountBound() && !oauth.ValidAccountID(l.AccountID) || l.Config != in.OAuthConfig(name)
 }
 
 func (s *Server) due(l oauth.Lease) bool {

@@ -17,7 +17,7 @@ import (
 
 func TestRemoteLoginKeepsOldChainUntilSuccessfulCompletion(t *testing.T) {
 	r, _, _ := loginRig(t)
-	in := (Instance{Kind: KindChatGPT}).chatGPTDefaults()
+	in := (Instance{Kind: oauth.GrantChatGPT}).pinnedDefaults()
 	r.cfg.Instances[instName] = in
 	r.srv.MinRefreshInterval = 0
 	oldAccess := fakeChatGPTJWT("old_account")

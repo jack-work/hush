@@ -87,9 +87,9 @@ func (e TokenEndpoint) request(ctx context.Context, doer httpDoer, contentType s
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", "application/json")
-	client, ok := refusingRedirects(doer)
-	if !ok {
-		return Tokens{}, fmt.Errorf("%w: no client that refuses redirects for the %s request", ErrRefreshTransient, e.what())
+	client, err := e.redirectRefusing(doer)
+	if err != nil {
+		return Tokens{}, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -107,6 +107,16 @@ func (e TokenEndpoint) request(ctx context.Context, doer httpDoer, contentType s
 		return Tokens{}, e.refusal(resp.StatusCode, resp.Header, raw, secrets)
 	}
 	return e.accept(raw, previous)
+}
+
+func (e TokenEndpoint) redirectRefusing(doer httpDoer) (httpDoer, error) {
+	if client, ok := refusingRedirects(doer); ok {
+		return client, nil
+	}
+	if e.generic {
+		return doer, nil
+	}
+	return nil, fmt.Errorf("%w: no client that refuses redirects for the %s request", ErrRefreshTransient, e.what())
 }
 
 func (e TokenEndpoint) refusal(status int, header http.Header, raw []byte, secrets []string) error {

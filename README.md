@@ -120,6 +120,8 @@ signing in, status and moving a host off the old `services.hush-cred` name: [doc
 | `hush doctor [--migrate]` | how each command gets its secrets, and what to change |
 | `hush status` / `hush version` | what's running, what's available, which build |
 | `hush cred serve` / `hush cred login <name>` | the minter, and a terminal sign-in with the minter stopped |
+| `hush ca keygen\|root\|intermediate` | the certificate authority: a key, the root certificate, a node's intermediate |
+| `hush workload serve` / `jwt <aud>...` / `x509 <dir>` | the workload socket that issues SVIDs, and a process asking it for one |
 
 ## nobody has to start me
 

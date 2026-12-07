@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -99,14 +100,25 @@ func (e TokenEndpoint) request(ctx context.Context, doer httpDoer, contentType s
 		return Tokens{}, fmt.Errorf("%w: %s service unreachable", ErrRefreshTransient, e.what())
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxTokenAnswer+1))
-	if err != nil || len(raw) > maxTokenAnswer {
+	raw, err := readTokenAnswer(resp.Body)
+	if err != nil {
 		return Tokens{}, fmt.Errorf("%w: invalid %s response", ErrRefreshTransient, e.what())
 	}
 	if resp.StatusCode != http.StatusOK {
 		return Tokens{}, e.refusal(resp.StatusCode, resp.Header, raw, secrets)
 	}
 	return e.accept(raw, previous)
+}
+
+func readTokenAnswer(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, maxTokenAnswer+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxTokenAnswer {
+		return nil, errors.New("token answer over 1 MiB")
+	}
+	return raw, nil
 }
 
 func (e TokenEndpoint) redirectRefusing(doer httpDoer) (httpDoer, error) {

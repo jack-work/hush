@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -76,7 +75,10 @@ func (entraGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable s
 		return Tokens{}, fmt.Errorf("%w: %v", ErrRefreshTransient, err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readTokenAnswer(resp.Body)
+	if err != nil {
+		return Tokens{}, fmt.Errorf("%w: invalid entra token response", ErrRefreshTransient)
+	}
 
 	if class := classifyRefusal(resp.StatusCode, resp.Header, body); class != nil {
 		return Tokens{}, fmt.Errorf("%w: entra token endpoint %d: %s", class, resp.StatusCode, EndpointDetail(body, durable))

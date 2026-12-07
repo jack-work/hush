@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 )
 
@@ -61,5 +62,9 @@ func (m *Manager) mintClient() (*http.Client, error) {
 	if m.stopping {
 		return nil, ErrStopped
 	}
-	return m.httpClient, nil
+	client, ok := refusingRedirects(m.httpClient)
+	if !ok {
+		return nil, fmt.Errorf("%w: no http client", ErrRefreshTransient)
+	}
+	return client, nil
 }

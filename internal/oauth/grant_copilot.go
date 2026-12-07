@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -83,7 +82,10 @@ func (copilotGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readTokenAnswer(resp.Body)
+	if err != nil {
+		return Tokens{}, fmt.Errorf("%w: invalid copilot token exchange response", ErrRefreshTransient)
+	}
 	if class := copilotClass(resp.StatusCode, resp.Header); class != nil {
 		return Tokens{}, fmt.Errorf("%w: copilot token exchange %d: %s",
 			class, resp.StatusCode, EndpointDetail(body, durable))

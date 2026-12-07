@@ -131,8 +131,11 @@ func TestChatGPTLoopbackPKCEAndAtomicMinterTuple(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			io.Copy(io.Discard, response.Body)
+			answer, _ := io.ReadAll(response.Body)
 			response.Body.Close()
+			if mode == "success" && (response.StatusCode != 200 || !strings.Contains(string(answer), "Login received")) {
+				t.Fatalf("the browser got %d %q, not the login page", response.StatusCode, answer)
+			}
 			if mode == "state" {
 				if response.StatusCode != 400 || posts != 0 {
 					t.Fatal("foreign state spent code")
@@ -148,8 +151,11 @@ func TestChatGPTLoopbackPKCEAndAtomicMinterTuple(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				io.Copy(io.Discard, response.Body)
+				answer, _ = io.ReadAll(response.Body)
 				response.Body.Close()
+				if response.StatusCode != 200 || !strings.Contains(string(answer), "Login received") {
+					t.Fatalf("the browser got %d %q, not the login page", response.StatusCode, answer)
+				}
 			}
 			err = <-done
 			if err != nil {

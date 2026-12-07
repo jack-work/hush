@@ -59,7 +59,7 @@ func (l *Login) loopback(ctx context.Context, p oauth.Provider, pkce oauth.PKCE,
 			http.Error(w, "callback already received", 409)
 		}
 	})}
-	defer srv.Close()
+	defer closeAfterInFlightResponses(srv)
 	go srv.Serve(ln)
 	fmt.Fprintf(l.Out, "Open this URL for a fresh %s login:\n\n%s\n\n", p.Label, p.Authorize(pkce, state, 0))
 	var result loginCallback
@@ -69,4 +69,12 @@ func (l *Login) loopback(ctx context.Context, p oauth.Provider, pkce oauth.PKCE,
 		return "", fmt.Errorf("%s login cancelled or timed out", p.Label)
 	}
 	return result.code, result.err
+}
+
+func closeAfterInFlightResponses(srv *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if srv.Shutdown(ctx) != nil {
+		srv.Close()
+	}
 }

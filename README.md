@@ -136,9 +136,9 @@ on a systemd box, don't. install the units once:
 hush install-units
 ```
 
-that writes `hush-agent.socket` and `hush-agent.service` into your user units and arms the socket. the first client that touches `$XDG_RUNTIME_DIR/hush/agent.sock` makes systemd start me; I adopt the descriptor it bound (`LISTEN_FDS`), so that client waits in the backlog instead of getting the door slammed. I unlock by whatever `unlock.method` you named. TTL runs out, I exit, the socket re-arms. no login shell, nothing in your profile.
+that writes `hush-agent.socket` and `hush-agent.service` into your user units and arms the socket. the first client that touches `$XDG_RUNTIME_DIR/hush/agent.sock` makes systemd start me; I adopt the descriptor it bound (`LISTEN_FDS`), so that client waits in the backlog instead of being refused. I unlock by whatever `unlock.method` you named. TTL runs out, I exit, the socket re-arms. no login shell, nothing in your profile.
 
-`hush up` still works on boxes without the units. what I won't do is bind over a socket that's already listening: that one belongs to the socket unit, and unlinking it would leave systemd holding an inode nobody can reach. so I refuse and tell you which door to use.
+`hush up` still works on boxes without the units. what I won't do is bind over a socket that's already listening: that one belongs to the socket unit, and unlinking it would leave systemd holding an inode nobody can reach. so I refuse and tell you which endpoint to use.
 
 on NixOS the same two units come off the flake:
 

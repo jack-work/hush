@@ -36,7 +36,7 @@ func renderService(t *testing.T) string {
 	return ""
 }
 
-// TestServiceHasNoStartLimit guards the one-way door: if an activated
+// TestServiceHasNoStartLimit guards against the stop that cannot be undone: if an activated
 // service trips a start rate limit, systemd stops the SOCKET unit that
 // triggers it, and on-demand starting is dead until a human intervenes —
 // silently, since every consumer just keeps reporting that no agent is

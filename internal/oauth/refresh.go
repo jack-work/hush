@@ -225,7 +225,7 @@ func (m *Manager) retryWait(st *configState) time.Duration {
 }
 
 // mint asks the config's grant for a fresh access token. The manager knows
-// nothing about wire formats; this is the only door to one.
+// nothing about wire formats; this is the only way to one.
 func (m *Manager) mint(st *configState, durable string) (Tokens, error) {
 	client, err := m.mintClient()
 	if err != nil {

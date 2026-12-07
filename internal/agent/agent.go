@@ -254,7 +254,7 @@ func (a *Agent) bindSocket() (net.Listener, error) {
 	// practice a systemd .socket unit holding it for activation.
 	// Unlinking it would leave that unit bound to an orphaned inode:
 	// activation would look healthy and never fire again. Refuse
-	// instead, and point at the door that does work.
+	// instead, and point at the endpoint that does work.
 	if socketIsListening(sockPath) {
 		return nil, fmt.Errorf(
 			"%s is already listening but no agent holds the lock —\n"+

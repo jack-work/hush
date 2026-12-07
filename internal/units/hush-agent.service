@@ -4,7 +4,7 @@ Documentation=https://github.com/jack-work/hush
 Requires=hush-agent.socket
 After=hush-agent.socket
 
-# No start rate limit, because hitting one here is a ONE-WAY DOOR: when an
+# No start rate limit, because hitting one here cannot be undone: when an
 # activated service exceeds the limit, systemd stops the socket unit that
 # triggers it. Activation is then dead until a human re-arms it by hand, and
 # nothing says so — every consumer just reports "agent is not running"

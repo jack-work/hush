@@ -100,8 +100,8 @@ func TestParseRootRefusesAnythingButAnEd25519PKCS8Key(t *testing.T) {
 }
 
 func TestAnSVIDVerifiesAgainstTheBundleWithItsIdentity(t *testing.T) {
-	tr := newTroupe(t, "kelliher", "spain")
-	for _, s := range []string{"spiffe://kelliher/node/spain/unit/figaro.service", "spiffe://kelliher/node/spain/figaro/abc"} {
+	tr := newTroupe(t, "example", "alpha")
+	for _, s := range []string{"spiffe://example/node/alpha/unit/figaro.service", "spiffe://example/node/alpha/figaro/abc"} {
 		leaf, err := ca.IssueX509SVID(tr.inter, tr.interCert, id(t, s), edKey(), now, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -114,7 +114,7 @@ func TestAnSVIDVerifiesAgainstTheBundleWithItsIdentity(t *testing.T) {
 			t.Fatalf("%s: %v %v", s, got, err)
 		}
 	}
-	node, err := ca.IssueNode(tr.inter, tr.interCert, "kelliher", "spain", edKey(), now, ca.NodeTTL)
+	node, err := ca.IssueNode(tr.inter, tr.interCert, "example", "alpha", edKey(), now, ca.NodeTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestAnSVIDVerifiesAgainstTheBundleWithItsIdentity(t *testing.T) {
 }
 
 func TestNodeLeafLifetimeFollowsTheContract(t *testing.T) {
-	tr := newTroupe(t, "kelliher", "spain")
+	tr := newTroupe(t, "example", "alpha")
 	for name, c := range map[string]struct{ asked, want time.Duration }{
 		"unset gets the default":    {0, ca.NodeTTL},
 		"negative gets the default": {-time.Hour, ca.NodeTTL},
@@ -132,7 +132,7 @@ func TestNodeLeafLifetimeFollowsTheContract(t *testing.T) {
 		"inside the range":          {48 * time.Hour, 48 * time.Hour},
 		"a year is cut":             {365 * 24 * time.Hour, ca.MaxNodeTTL},
 	} {
-		leaf, err := ca.IssueNode(tr.inter, tr.interCert, "kelliher", "spain", edKey(), now, c.asked)
+		leaf, err := ca.IssueNode(tr.inter, tr.interCert, "example", "alpha", edKey(), now, c.asked)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -143,11 +143,11 @@ func TestNodeLeafLifetimeFollowsTheContract(t *testing.T) {
 }
 
 func TestIssuanceRefuses(t *testing.T) {
-	tr := newTroupe(t, "kelliher", "spain")
+	tr := newTroupe(t, "example", "alpha")
 	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
 	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	other, _ := spiffeid.New("kelliher", "node", "merlin", "unit", "x.service")
-	nodeID, _ := spiffeid.Node("kelliher", "spain")
+	other, _ := spiffeid.New("example", "node", "beta", "unit", "x.service")
+	nodeID, _ := spiffeid.Node("example", "alpha")
 	expired := *tr.interCert
 	expired.NotAfter = now.Add(-time.Second)
 	notCA := *tr.interCert
@@ -160,10 +160,10 @@ func TestIssuanceRefuses(t *testing.T) {
 	}{
 		"another node's subtree": {tr.interCert, other, edKey(), ca.ErrOutsideNode},
 		"a node identity":        {tr.interCert, nodeID, edKey(), nil},
-		"expired issuer":         {&expired, id(t, "spiffe://kelliher/node/spain/uid/1"), edKey(), ca.ErrIssuerExpired},
-		"issuer not a CA":        {&notCA, id(t, "spiffe://kelliher/node/spain/uid/1"), edKey(), nil},
-		"rsa key":                {tr.interCert, id(t, "spiffe://kelliher/node/spain/uid/1"), &rsaKey.PublicKey, nil},
-		"p384 key":               {tr.interCert, id(t, "spiffe://kelliher/node/spain/uid/1"), &p384.PublicKey, nil},
+		"expired issuer":         {&expired, id(t, "spiffe://example/node/alpha/uid/1"), edKey(), ca.ErrIssuerExpired},
+		"issuer not a CA":        {&notCA, id(t, "spiffe://example/node/alpha/uid/1"), edKey(), nil},
+		"rsa key":                {tr.interCert, id(t, "spiffe://example/node/alpha/uid/1"), &rsaKey.PublicKey, nil},
+		"p384 key":               {tr.interCert, id(t, "spiffe://example/node/alpha/uid/1"), &p384.PublicKey, nil},
 	}
 	for name, c := range cases {
 		_, err := ca.IssueX509SVID(tr.inter, c.issuer, c.id, c.pub, now, 0)
@@ -178,8 +178,8 @@ func TestIssuanceRefuses(t *testing.T) {
 }
 
 func TestSVIDLifetimeIsClampedAndNeverOutlivesItsIssuer(t *testing.T) {
-	tr := newTroupe(t, "kelliher", "spain")
-	sid := id(t, "spiffe://kelliher/node/spain/uid/1000")
+	tr := newTroupe(t, "example", "alpha")
+	sid := id(t, "spiffe://example/node/alpha/uid/1000")
 	for asked, want := range map[time.Duration]time.Duration{
 		time.Second:    ca.MinSVIDTTL,
 		90 * time.Hour: ca.MaxSVIDTTL,
@@ -205,20 +205,20 @@ func TestSVIDLifetimeIsClampedAndNeverOutlivesItsIssuer(t *testing.T) {
 }
 
 func TestVerifyX509Refuses(t *testing.T) {
-	tr := newTroupe(t, "kelliher", "spain")
-	sid := id(t, "spiffe://kelliher/node/spain/uid/1000")
+	tr := newTroupe(t, "example", "alpha")
+	sid := id(t, "spiffe://example/node/alpha/uid/1000")
 	leaf, err := ca.IssueX509SVID(tr.inter, tr.interCert, sid, edKey(), now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger := newTroupe(t, "kelliher", "spain")
-	otherTD := newTroupe(t, "estate", "spain")
-	otherLeaf, _ := ca.IssueX509SVID(otherTD.inter, otherTD.interCert, id(t, "spiffe://estate/node/spain/uid/1"), edKey(), now, 0)
+	stranger := newTroupe(t, "example", "alpha")
+	otherTD := newTroupe(t, "estate", "alpha")
+	otherLeaf, _ := ca.IssueX509SVID(otherTD.inter, otherTD.interCert, id(t, "spiffe://estate/node/alpha/uid/1"), edKey(), now, 0)
 
-	merlinPub, merlinKey, _ := ed25519.GenerateKey(rand.Reader)
-	_ = merlinPub
-	merlinInter, _ := ca.IssueIntermediate(tr.root, tr.rootCert, "kelliher", "merlin", merlinKey.Public(), now, ca.IntermediateTTL)
-	forged := forgeLeaf(t, merlinKey, merlinInter, id(t, "spiffe://kelliher/node/spain/uid/0"))
+	betaPub, betaKey, _ := ed25519.GenerateKey(rand.Reader)
+	_ = betaPub
+	betaInter, _ := ca.IssueIntermediate(tr.root, tr.rootCert, "example", "beta", betaKey.Public(), now, ca.IntermediateTTL)
+	forged := forgeLeaf(t, betaKey, betaInter, id(t, "spiffe://example/node/alpha/uid/0"))
 
 	cases := map[string]struct {
 		chain []*x509.Certificate
@@ -226,14 +226,14 @@ func TestVerifyX509Refuses(t *testing.T) {
 		at    time.Time
 		want  error
 	}{
-		"no chain":                     {nil, tr.bundle, now, svid.ErrUntrusted},
-		"no intermediate":              {[]*x509.Certificate{leaf}, tr.bundle, now, svid.ErrUntrusted},
-		"another root":                 {[]*x509.Certificate{leaf, tr.interCert}, stranger.bundle, now, svid.ErrUntrusted},
-		"another trust domain":         {[]*x509.Certificate{otherLeaf, otherTD.interCert}, &bundle.Bundle{TrustDomain: "kelliher", X509Authorities: otherTD.bundle.X509Authorities}, now, svid.ErrUntrusted},
-		"expired":                      {[]*x509.Certificate{leaf, tr.interCert}, tr.bundle, now.Add(2 * time.Hour), svid.ErrExpired},
-		"not yet valid":                {[]*x509.Certificate{leaf, tr.interCert}, tr.bundle, now.Add(-time.Hour), svid.ErrUntrusted},
-		"intermediate as leaf":         {[]*x509.Certificate{tr.interCert}, tr.bundle, now, svid.ErrUntrusted},
-		"merlin signs spain's subtree": {[]*x509.Certificate{forged, merlinInter}, tr.bundle, now, svid.ErrUntrusted},
+		"no chain":                   {nil, tr.bundle, now, svid.ErrUntrusted},
+		"no intermediate":            {[]*x509.Certificate{leaf}, tr.bundle, now, svid.ErrUntrusted},
+		"another root":               {[]*x509.Certificate{leaf, tr.interCert}, stranger.bundle, now, svid.ErrUntrusted},
+		"another trust domain":       {[]*x509.Certificate{otherLeaf, otherTD.interCert}, &bundle.Bundle{TrustDomain: "example", X509Authorities: otherTD.bundle.X509Authorities}, now, svid.ErrUntrusted},
+		"expired":                    {[]*x509.Certificate{leaf, tr.interCert}, tr.bundle, now.Add(2 * time.Hour), svid.ErrExpired},
+		"not yet valid":              {[]*x509.Certificate{leaf, tr.interCert}, tr.bundle, now.Add(-time.Hour), svid.ErrUntrusted},
+		"intermediate as leaf":       {[]*x509.Certificate{tr.interCert}, tr.bundle, now, svid.ErrUntrusted},
+		"beta signs alpha's subtree": {[]*x509.Certificate{forged, betaInter}, tr.bundle, now, svid.ErrUntrusted},
 	}
 	for name, c := range cases {
 		if _, err := svid.VerifyX509(c.chain, c.b, c.at); !errors.Is(err, c.want) {
@@ -261,47 +261,47 @@ func forgeLeaf(t *testing.T, key ed25519.PrivateKey, issuer *x509.Certificate, s
 
 func TestJWTSVIDRoundTripsAndVerifyRefuses(t *testing.T) {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	kid, _ := ca.JWTKeyID("spain", &key.PublicKey)
-	b := &bundle.Bundle{TrustDomain: "kelliher", JWTAuthorities: map[string]crypto.PublicKey{kid: &key.PublicKey}}
-	sid := id(t, "spiffe://kelliher/node/spain/figaro/abc")
-	tok, exp, err := ca.IssueJWTSVID(key, kid, sid, []string{"figaro-door", "spain"}, now, 0)
+	kid, _ := ca.JWTKeyID("alpha", &key.PublicKey)
+	b := &bundle.Bundle{TrustDomain: "example", JWTAuthorities: map[string]crypto.PublicKey{kid: &key.PublicKey}}
+	sid := id(t, "spiffe://example/node/alpha/figaro/abc")
+	tok, exp, err := ca.IssueJWTSVID(key, kid, sid, []string{"figaro-door", "alpha"}, now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if exp.Sub(now) != ca.JWTTTL {
 		t.Fatalf("lives %s", exp.Sub(now))
 	}
-	got, err := svid.VerifyJWT(tok, b, "spain", now)
+	got, err := svid.VerifyJWT(tok, b, "alpha", now)
 	if err != nil || got.ID != sid {
 		t.Fatalf("%v %v", got, err)
 	}
 
 	stranger, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	strangerTok, _, _ := ca.IssueJWTSVID(stranger, kid, sid, []string{"spain"}, now, 0)
-	otherTD, _, _ := ca.IssueJWTSVID(key, kid, id(t, "spiffe://estate/node/spain/uid/1"), []string{"spain"}, now, 0)
+	strangerTok, _, _ := ca.IssueJWTSVID(stranger, kid, sid, []string{"alpha"}, now, 0)
+	otherTD, _, _ := ca.IssueJWTSVID(key, kid, id(t, "spiffe://estate/node/alpha/uid/1"), []string{"alpha"}, now, 0)
 	cases := map[string]struct {
 		tok  string
 		aud  string
 		at   time.Time
 		want error
 	}{
-		"wrong audience":         {tok, "merlin", now, svid.ErrUntrusted},
+		"wrong audience":         {tok, "beta", now, svid.ErrUntrusted},
 		"empty audience":         {tok, "", now, svid.ErrUntrusted},
-		"expired":                {tok, "spain", now.Add(ca.JWTTTL + svid.JWTLeeway), svid.ErrExpired},
-		"another key":            {strangerTok, "spain", now, svid.ErrUntrusted},
-		"another domain":         {otherTD, "spain", now, svid.ErrUntrusted},
-		"alg none":               {resign(t, key, tok, `{"alg":"none","kid":"`+kid+`"}`), "spain", now, svid.ErrUntrusted},
-		"alg HS256":              {resign(t, key, tok, `{"alg":"HS256","kid":"`+kid+`"}`), "spain", now, svid.ErrUntrusted},
-		"no kid":                 {resign(t, key, tok, `{"alg":"ES256"}`), "spain", now, svid.ErrUntrusted},
-		"unknown kid":            {resign(t, key, tok, `{"alg":"ES256","kid":"nope"}`), "spain", now, svid.ErrUntrusted},
-		"critical header":        {resign(t, key, tok, `{"alg":"ES256","kid":"`+kid+`","crit":["x"]}`), "spain", now, svid.ErrUntrusted},
-		"tampered claims":        {tamper(t, tok), "spain", now, svid.ErrUntrusted},
-		"another node's subject": {forgeJWT(t, key, kid, `{"sub":"spiffe://kelliher/node/merlin/unit/sshd.service","aud":["spain"],"exp":`+fmt.Sprint(now.Add(time.Minute).Unix())+`}`), "spain", now, svid.ErrUntrusted},
-		"high-s twin":            {highS(t, key, tok), "spain", now, svid.ErrUntrusted},
-		"lives past an hour":     {forgeJWT(t, key, kid, `{"sub":"spiffe://kelliher/node/spain/figaro/abc","aud":["spain"],"exp":`+fmt.Sprint(now.Add(2*time.Hour).Unix())+`}`), "spain", now, svid.ErrUntrusted},
-		"issued in the future":   {forgeJWT(t, key, kid, `{"sub":"spiffe://kelliher/node/spain/figaro/abc","aud":["spain"],"exp":`+fmt.Sprint(now.Add(time.Minute).Unix())+`,"iat":`+fmt.Sprint(now.Add(10*time.Minute).Unix())+`}`), "spain", now, svid.ErrUntrusted},
-		"two parts":              {"a.b", "spain", now, svid.ErrUntrusted},
-		"empty":                  {"", "spain", now, svid.ErrUntrusted},
+		"expired":                {tok, "alpha", now.Add(ca.JWTTTL + svid.JWTLeeway), svid.ErrExpired},
+		"another key":            {strangerTok, "alpha", now, svid.ErrUntrusted},
+		"another domain":         {otherTD, "alpha", now, svid.ErrUntrusted},
+		"alg none":               {resign(t, key, tok, `{"alg":"none","kid":"`+kid+`"}`), "alpha", now, svid.ErrUntrusted},
+		"alg HS256":              {resign(t, key, tok, `{"alg":"HS256","kid":"`+kid+`"}`), "alpha", now, svid.ErrUntrusted},
+		"no kid":                 {resign(t, key, tok, `{"alg":"ES256"}`), "alpha", now, svid.ErrUntrusted},
+		"unknown kid":            {resign(t, key, tok, `{"alg":"ES256","kid":"nope"}`), "alpha", now, svid.ErrUntrusted},
+		"critical header":        {resign(t, key, tok, `{"alg":"ES256","kid":"`+kid+`","crit":["x"]}`), "alpha", now, svid.ErrUntrusted},
+		"tampered claims":        {tamper(t, tok), "alpha", now, svid.ErrUntrusted},
+		"another node's subject": {forgeJWT(t, key, kid, `{"sub":"spiffe://example/node/beta/unit/sshd.service","aud":["alpha"],"exp":`+fmt.Sprint(now.Add(time.Minute).Unix())+`}`), "alpha", now, svid.ErrUntrusted},
+		"high-s twin":            {highS(t, key, tok), "alpha", now, svid.ErrUntrusted},
+		"lives past an hour":     {forgeJWT(t, key, kid, `{"sub":"spiffe://example/node/alpha/figaro/abc","aud":["alpha"],"exp":`+fmt.Sprint(now.Add(2*time.Hour).Unix())+`}`), "alpha", now, svid.ErrUntrusted},
+		"issued in the future":   {forgeJWT(t, key, kid, `{"sub":"spiffe://example/node/alpha/figaro/abc","aud":["alpha"],"exp":`+fmt.Sprint(now.Add(time.Minute).Unix())+`,"iat":`+fmt.Sprint(now.Add(10*time.Minute).Unix())+`}`), "alpha", now, svid.ErrUntrusted},
+		"two parts":              {"a.b", "alpha", now, svid.ErrUntrusted},
+		"empty":                  {"", "alpha", now, svid.ErrUntrusted},
 	}
 	for name, c := range cases {
 		if _, err := svid.VerifyJWT(c.tok, b, c.aud, c.at); !errors.Is(err, c.want) {
@@ -313,19 +313,19 @@ func TestJWTSVIDRoundTripsAndVerifyRefuses(t *testing.T) {
 func TestJWTIssuanceRefuses(t *testing.T) {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	sid := id(t, "spiffe://kelliher/node/spain/uid/1")
+	sid := id(t, "spiffe://example/node/alpha/uid/1")
 	for name, f := range map[string]func() error{
-		"p384":           func() error { _, _, e := ca.IssueJWTSVID(p384, "spain:k", sid, []string{"a"}, now, 0); return e },
-		"nil key":        func() error { _, _, e := ca.IssueJWTSVID(nil, "spain:k", sid, []string{"a"}, now, 0); return e },
+		"p384":           func() error { _, _, e := ca.IssueJWTSVID(p384, "alpha:k", sid, []string{"a"}, now, 0); return e },
+		"nil key":        func() error { _, _, e := ca.IssueJWTSVID(nil, "alpha:k", sid, []string{"a"}, now, 0); return e },
 		"no kid":         func() error { _, _, e := ca.IssueJWTSVID(key, "", sid, []string{"a"}, now, 0); return e },
-		"no audience":    func() error { _, _, e := ca.IssueJWTSVID(key, "spain:k", sid, nil, now, 0); return e },
-		"empty audience": func() error { _, _, e := ca.IssueJWTSVID(key, "spain:k", sid, []string{""}, now, 0); return e },
+		"no audience":    func() error { _, _, e := ca.IssueJWTSVID(key, "alpha:k", sid, nil, now, 0); return e },
+		"empty audience": func() error { _, _, e := ca.IssueJWTSVID(key, "alpha:k", sid, []string{""}, now, 0); return e },
 		"no subject": func() error {
-			_, _, e := ca.IssueJWTSVID(key, "spain:k", spiffeid.ID{}, []string{"a"}, now, 0)
+			_, _, e := ca.IssueJWTSVID(key, "alpha:k", spiffeid.ID{}, []string{"a"}, now, 0)
 			return e
 		},
 		"unscoped kid": func() error { _, _, e := ca.IssueJWTSVID(key, "k", sid, []string{"a"}, now, 0); return e },
-		"another node": func() error { _, _, e := ca.IssueJWTSVID(key, "merlin:k", sid, []string{"a"}, now, 0); return e },
+		"another node": func() error { _, _, e := ca.IssueJWTSVID(key, "beta:k", sid, []string{"a"}, now, 0); return e },
 	} {
 		if f() == nil {
 			t.Errorf("%s: issued", name)
@@ -337,7 +337,7 @@ func TestSSHUserCertificateCarriesTheIdentityAndChecksAgainstTheCA(t *testing.T)
 	_, caKey, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(caKey)
 	userPub, _ := ssh.NewPublicKey(edKey())
-	sid := id(t, "spiffe://kelliher/node/spain/figaro/abc")
+	sid := id(t, "spiffe://example/node/alpha/figaro/abc")
 	cert, err := ca.IssueSSHUser(signer, userPub, sid, []string{"git"}, now, 0)
 	if err != nil {
 		t.Fatal(err)

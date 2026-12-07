@@ -198,7 +198,7 @@ func TestPlainEnvOverridesInheritedValue(t *testing.T) {
 func TestPlainEnvReachesLegacyScriptDelivery(t *testing.T) {
 	spec := &Spec{
 		Delivery: DeliveryScript,
-		Env:      map[string]string{"REGION": "spain"},
+		Env:      map[string]string{"REGION": "north"},
 	}
 	cmd, cleanup, err := buildChild(spec, "legacy", "command.sh",
 		"echo region=$REGION token={{.token}}\n", map[string]string{"token": "xyz"}, nil, nil)
@@ -206,7 +206,7 @@ func TestPlainEnvReachesLegacyScriptDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := capture(t, cmd, 10*time.Second); !strings.Contains(out, "region=spain token=xyz") {
+	if out := capture(t, cmd, 10*time.Second); !strings.Contains(out, "region=north token=xyz") {
 		t.Errorf("output = %q", out)
 	}
 }

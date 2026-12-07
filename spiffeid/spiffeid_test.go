@@ -7,10 +7,10 @@ import (
 
 func TestParseAcceptsWhatTheContractNames(t *testing.T) {
 	for _, s := range []string{
-		"spiffe://kelliher/node/spain",
-		"spiffe://kelliher/node/spain/unit/figaro.service",
-		"spiffe://kelliher/node/merlin/uid/1000",
-		"spiffe://kelliher/node/merlin/figaro/ce338ad521f91555eab99fc9ac83f8ac",
+		"spiffe://example/node/alpha",
+		"spiffe://example/node/alpha/unit/figaro.service",
+		"spiffe://example/node/beta/uid/1000",
+		"spiffe://example/node/beta/figaro/0123456789abcdef0123456789abcdef",
 		"spiffe://a/x_y-z.w",
 	} {
 		id, err := Parse(s)
@@ -25,25 +25,25 @@ func TestParseAcceptsWhatTheContractNames(t *testing.T) {
 
 func TestParseRefuses(t *testing.T) {
 	for name, s := range map[string]string{
-		"other scheme":    "https://kelliher/node/spain",
-		"no path":         "spiffe://kelliher",
-		"bare slash":      "spiffe://kelliher/",
-		"empty segment":   "spiffe://kelliher/node//spain",
-		"trailing slash":  "spiffe://kelliher/node/spain/",
-		"dot":             "spiffe://kelliher/node/./spain",
-		"dotdot":          "spiffe://kelliher/node/../root",
-		"port":            "spiffe://kelliher:443/node/spain",
-		"user info":       "spiffe://x@kelliher/node/spain",
-		"query":           "spiffe://kelliher/node/spain?a=b",
-		"fragment":        "spiffe://kelliher/node/spain#f",
-		"escape":          "spiffe://kelliher/node/sp%61in",
-		"upper domain":    "spiffe://Kelliher/node/spain",
-		"dotted domain":   "spiffe://kelliher.info/node/spain",
-		"bad char":        "spiffe://kelliher/node/sp ain",
-		"too long":        "spiffe://kelliher/" + strings.Repeat("a", maxLen),
+		"other scheme":    "https://example/node/alpha",
+		"no path":         "spiffe://example",
+		"bare slash":      "spiffe://example/",
+		"empty segment":   "spiffe://example/node//alpha",
+		"trailing slash":  "spiffe://example/node/alpha/",
+		"dot":             "spiffe://example/node/./alpha",
+		"dotdot":          "spiffe://example/node/../root",
+		"port":            "spiffe://example:443/node/alpha",
+		"user info":       "spiffe://x@example/node/alpha",
+		"query":           "spiffe://example/node/alpha?a=b",
+		"fragment":        "spiffe://example/node/alpha#f",
+		"escape":          "spiffe://example/node/sp%61in",
+		"upper domain":    "spiffe://Example/node/alpha",
+		"dotted domain":   "spiffe://example.info/node/alpha",
+		"bad char":        "spiffe://example/node/sp ain",
+		"too long":        "spiffe://example/" + strings.Repeat("a", maxLen),
 		"empty":           "",
-		"leading hyphen":  "spiffe://-kelliher/node/spain",
-		"trailing hyphen": "spiffe://kelliher-/node/spain",
+		"leading hyphen":  "spiffe://-example/node/alpha",
+		"trailing hyphen": "spiffe://example-/node/alpha",
 	} {
 		if _, err := Parse(s); err == nil {
 			t.Errorf("%s: %q parsed", name, s)
@@ -58,9 +58,9 @@ func TestNodeScope(t *testing.T) {
 		isNode bool
 		under  string
 	}{
-		{"spiffe://k/node/spain", "spain", true, "spain"},
-		{"spiffe://k/node/spain/unit/x.service", "spain", false, "spain"},
-		{"spiffe://k/svc/spain", "", false, ""},
+		{"spiffe://k/node/alpha", "alpha", true, "alpha"},
+		{"spiffe://k/node/alpha/unit/x.service", "alpha", false, "alpha"},
+		{"spiffe://k/svc/alpha", "", false, ""},
 		{"spiffe://k/node", "", false, ""},
 	}
 	for _, c := range cases {
@@ -75,8 +75,8 @@ func TestNodeScope(t *testing.T) {
 		if c.under != "" && !id.Under(c.under) {
 			t.Errorf("%s: not under %s", c.id, c.under)
 		}
-		if id.Under("merlin") {
-			t.Errorf("%s: under merlin", c.id)
+		if id.Under("beta") {
+			t.Errorf("%s: under beta", c.id)
 		}
 	}
 }

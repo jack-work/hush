@@ -30,7 +30,7 @@ func TestServePolicyNeedsAMatchingMap(t *testing.T) {
 		cmd.Flags().String("machines", "", "")
 		_ = cmd.Flags().Set("policy", c.policy)
 		_ = cmd.Flags().Set("machines", c.machines)
-		p, err := servePolicy(cmd, "kelliher", "spain")
+		p, err := servePolicy(cmd, "example", "alpha")
 		if c.err == "" {
 			if err != nil || p == nil {
 				t.Errorf("%s: %v", c.desc, err)

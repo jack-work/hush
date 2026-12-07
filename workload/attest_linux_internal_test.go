@@ -155,7 +155,7 @@ func TestReadMachineGathersTheFacts(t *testing.T) {
 // the supervisor and a mixed payload. RED if either half of the attestor-to-policy chain drops a fact.
 func TestFactsThroughThePolicy(t *testing.T) {
 	s := Sandboxes{Template: "pool-svc", Base: 0x71000000, Size: 65536, Machines: map[string]Slot{"spool-a": {ID: "a", K: 1}}}
-	p := MachinePolicy("kelliher", "spain", s)
+	p := MachinePolicy("example", "alpha", s)
 	peer := func(x tree, uid uint32, rest string) Peer {
 		cg := unitA + "/" + rest
 		tm, in, r, _ := MachineOf(cg)
@@ -163,7 +163,7 @@ func TestFactsThroughThePolicy(t *testing.T) {
 	}
 	x := sandboxA(t)
 	if id, err := p(peer(x, base+1000, "payload/system.slice/figaro-box.service")); err != nil ||
-		id.String() != "spiffe://kelliher/node/spain/unit/pool-svc.service/spool-a" {
+		id.String() != "spiffe://example/node/alpha/unit/pool-svc.service/spool-a" {
 		t.Errorf("box runner: %s %v", id, err)
 	}
 	if _, err := p(peer(x, 0, "supervisor")); err == nil || err.Error() != "unattested: sandbox spool-a-g1: not in the payload" {

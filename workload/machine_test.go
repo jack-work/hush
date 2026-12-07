@@ -29,7 +29,7 @@ const (
 	kC        = kB + 65536 // range k=3
 	unitA     = "/machine.slice/pool-svc@spool-docs-g1.service"
 	boxA      = unitA + "/payload/system.slice/figaro-box.service" // the real path measured on the node
-	identityA = "spiffe://kelliher/node/spain/unit/pool-svc.service/spool-docs"
+	identityA = "spiffe://example/node/alpha/unit/pool-svc.service/spool-docs"
 )
 
 // machineA is sandbox A as the attestor reads it: registered, payload, its fixed range, the payload uids measured
@@ -52,7 +52,7 @@ func with(m *workload.Machine, edit func(*workload.Machine)) *workload.Machine {
 // Contract H1 section 4, row by row. Each refusal sits next to the control it differs from in one fact.
 // RED if any rule of MachinePolicy goes: each refusal row names the fact whose check it needs.
 func TestSandboxIdentityRules(t *testing.T) {
-	p := workload.MachinePolicy("kelliher", "spain", sandboxes)
+	p := workload.MachinePolicy("example", "alpha", sandboxes)
 	a := machineA("spool-docs-g1")
 	cases := []struct {
 		desc   string
@@ -73,12 +73,12 @@ func TestSandboxIdentityRules(t *testing.T) {
 			workload.Peer{PID: 10, UID: kB + 1000, Cgroup: "/machine.slice/pool-svc@spool-b-g1.service/payload/system.slice/figaro-box.service",
 				Machine: &workload.Machine{Template: "pool-svc", Instance: "spool-b-g1", Payload: true, Registered: true,
 					UIDMap: "0 1895956480 65536", UIDs: []uint32{kB, kB + 1000}}},
-			"spiffe://kelliher/node/spain/unit/pool-svc.service/spool-b", ""},
+			"spiffe://example/node/alpha/unit/pool-svc.service/spool-b", ""},
 		{"a new identity C in a k that a retired identity held gets C's identity",
 			workload.Peer{PID: 11, UID: kC + 1000, Cgroup: "/machine.slice/pool-svc@spool-c-g1.service/payload/system.slice/figaro-box.service",
 				Machine: &workload.Machine{Template: "pool-svc", Instance: "spool-c-g1", Payload: true, Registered: true,
 					UIDMap: "0 1896022016 65536", UIDs: []uint32{kC, kC + 1000}}},
-			"spiffe://kelliher/node/spain/unit/pool-svc.service/spool-c", ""},
+			"spiffe://example/node/alpha/unit/pool-svc.service/spool-c", ""},
 		{"the retired identity's machine (k reused by C, gone from the map) is refused",
 			workload.Peer{PID: 12, UID: kC + 1000, Cgroup: "/machine.slice/pool-svc@spool-retired-g1.service/payload",
 				Machine: &workload.Machine{Template: "pool-svc", Instance: "spool-retired-g1", Payload: true, Registered: true,
@@ -124,17 +124,17 @@ func TestSandboxIdentityRules(t *testing.T) {
 				Machine: machineA("spool-docs")}, "", "instance has no -g<generation>"},
 		{"the activation proxy (system.slice, root) gets its own unit identity, never A's",
 			workload.Peer{PID: 27, UID: 0, Cgroup: "/system.slice/sandbox-pool-docs.service"},
-			"spiffe://kelliher/node/spain/unit/sandbox-pool-docs.service", ""},
+			"spiffe://example/node/alpha/unit/sandbox-pool-docs.service", ""},
 		{"a host process keeps its unit identity",
 			workload.Peer{PID: 28, UID: 0, Cgroup: "/system.slice/figaro.service"},
-			"spiffe://kelliher/node/spain/unit/figaro.service", ""},
+			"spiffe://example/node/alpha/unit/figaro.service", ""},
 		{"a user session keeps its uid identity",
 			workload.Peer{PID: 29, UID: 1000, Cgroup: "/user.slice/user-1000.slice/session-3.scope"},
-			"spiffe://kelliher/node/spain/uid/1000", ""},
+			"spiffe://example/node/alpha/uid/1000", ""},
 		{"a machine of another template keeps NodePolicy's uid identity",
 			workload.Peer{PID: 30, UID: 1000, Cgroup: "/machine.slice/systemd-nspawn@shell0.service/payload",
 				Machine: &workload.Machine{Template: "systemd-nspawn", Instance: "shell0", Payload: true, Registered: true}},
-			"spiffe://kelliher/node/spain/uid/1000", ""},
+			"spiffe://example/node/alpha/uid/1000", ""},
 	}
 	if len(cases) < 20 {
 		t.Fatalf("the contract table lost rows: %d", len(cases))

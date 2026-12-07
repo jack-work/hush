@@ -19,7 +19,7 @@ import (
 func root(t *testing.T) *x509.Certificate {
 	t.Helper()
 	_, k, _ := ed25519.GenerateKey(rand.Reader)
-	c, err := ca.RootCert("kelliher", k)
+	c, err := ca.RootCert("example", k)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,14 +28,14 @@ func root(t *testing.T) *x509.Certificate {
 
 func TestABundleRoundTrips(t *testing.T) {
 	jwt, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	kid, _ := ca.JWTKeyID("spain", &jwt.PublicKey)
-	in := &bundle.Bundle{TrustDomain: "kelliher", Sequence: 7, RefreshHint: 5 * time.Minute,
+	kid, _ := ca.JWTKeyID("alpha", &jwt.PublicKey)
+	in := &bundle.Bundle{TrustDomain: "example", Sequence: 7, RefreshHint: 5 * time.Minute,
 		X509Authorities: []*x509.Certificate{root(t)}, JWTAuthorities: map[string]crypto.PublicKey{kid: &jwt.PublicKey}}
 	raw, err := in.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := bundle.Parse("kelliher", raw)
+	out, err := bundle.Parse("example", raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestABundleRoundTrips(t *testing.T) {
 }
 
 func TestParseSkipsUnknownUses(t *testing.T) {
-	b, err := bundle.Parse("kelliher", []byte(`{"spiffe_sequence":1,"keys":[{"use":"future","kty":"x","crv":"y","x":""}]}`))
+	b, err := bundle.Parse("example", []byte(`{"spiffe_sequence":1,"keys":[{"use":"future","kty":"x","crv":"y","x":""}]}`))
 	if err != nil || len(b.X509Authorities)+len(b.JWTAuthorities) != 0 {
 		t.Fatalf("%v %+v", err, b)
 	}
@@ -56,13 +56,13 @@ func TestParseSkipsUnknownUses(t *testing.T) {
 
 func TestParseRefuses(t *testing.T) {
 	r := root(t)
-	good, _ := (&bundle.Bundle{TrustDomain: "kelliher", X509Authorities: []*x509.Certificate{r}}).Marshal()
+	good, _ := (&bundle.Bundle{TrustDomain: "example", X509Authorities: []*x509.Certificate{r}}).Marshal()
 	var doc map[string]any
 	_ = json.Unmarshal(good, &doc)
 	k := doc["keys"].([]any)[0].(map[string]any)
 	x5c := k["x5c"].([]any)[0].(string)
 	otherKey := ed25519.PublicKey(make([]byte, 32))
-	other, _ := (&bundle.Bundle{TrustDomain: "kelliher", JWTAuthorities: map[string]crypto.PublicKey{"k": otherKey}}).Marshal()
+	other, _ := (&bundle.Bundle{TrustDomain: "example", JWTAuthorities: map[string]crypto.PublicKey{"k": otherKey}}).Marshal()
 	otherX := strings.Split(strings.Split(string(other), `"x": "`)[1], `"`)[0]
 	for name, raw := range map[string]string{
 		"not json":            `nope`,
@@ -75,11 +75,11 @@ func TestParseRefuses(t *testing.T) {
 		"rsa":                 `{"keys":[{"use":"jwt-svid","kid":"a","kty":"RSA","crv":"","x":"AAAA"}]}`,
 		"p256 off curve":      `{"keys":[{"use":"jwt-svid","kid":"a","kty":"EC","crv":"P-256","x":"` + strings.Repeat("A", 43) + `","y":"` + strings.Repeat("A", 43) + `"}]}`,
 	} {
-		if _, err := bundle.Parse("kelliher", []byte(raw)); err == nil {
+		if _, err := bundle.Parse("example", []byte(raw)); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
 	}
-	if _, err := bundle.Parse("Kelliher", good); err == nil {
+	if _, err := bundle.Parse("Example", good); err == nil {
 		t.Error("bad trust domain: parsed")
 	}
 }
@@ -88,7 +88,7 @@ func TestMarshalRefusesALeafAsAnAuthority(t *testing.T) {
 	r := root(t)
 	leaf := *r
 	leaf.IsCA = false
-	if _, err := (&bundle.Bundle{TrustDomain: "kelliher", X509Authorities: []*x509.Certificate{&leaf}}).Marshal(); err == nil {
+	if _, err := (&bundle.Bundle{TrustDomain: "example", X509Authorities: []*x509.Certificate{&leaf}}).Marshal(); err == nil {
 		t.Fatal("marshalled a leaf")
 	}
 }

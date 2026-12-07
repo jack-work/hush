@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,11 +55,7 @@ func (antigravityGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, dur
 	if !AntigravityPinned(cfg) || durable == "" {
 		return Tokens{}, fmt.Errorf("%w: invalid Antigravity credential configuration", ErrRefreshPermanent)
 	}
-	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {AntigravityClientID}, "refresh_token": {durable}}
-	if err := withClientSecret(form, cfg.ClientSecretFile); err != nil {
-		return Tokens{}, err
-	}
-	return antigravityTokenRequest(ctx, doer, form, durable)
+	return AntigravityEndpoint(AntigravityRedirectURI, cfg.ClientSecretFile).refresh(ctx, doer, durable)
 }
 
 func AntigravityRedirect(port int) string {
@@ -68,20 +63,6 @@ func AntigravityRedirect(port int) string {
 		return AntigravityRedirectURI
 	}
 	return fmt.Sprintf("http://127.0.0.1:%d/oauth2callback", port)
-}
-
-func ExchangeAntigravityCode(ctx context.Context, doer httpDoer, code, verifier, redirectURI, clientSecretFile string) (Tokens, error) {
-	form := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {AntigravityClientID},
-		"code":          {code},
-		"code_verifier": {verifier},
-		"redirect_uri":  {redirectURI},
-	}
-	if err := withClientSecret(form, clientSecretFile); err != nil {
-		return Tokens{}, err
-	}
-	return antigravityTokenRequest(ctx, doer, form, "")
 }
 
 func withClientSecret(form url.Values, path string) error {
@@ -94,52 +75,6 @@ func withClientSecret(form url.Values, path string) error {
 	}
 	form.Set("client_secret", secret)
 	return nil
-}
-
-func antigravityTokenRequest(ctx context.Context, doer httpDoer, form url.Values, previous string) (Tokens, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, AntigravityTokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: cannot build Google request", ErrRefreshTransient)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	client, ok := refusingRedirects(doer)
-	if !ok {
-		return Tokens{}, fmt.Errorf("%w: no client that refuses redirects for the Google token request", ErrRefreshTransient)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: Google token service unreachable", ErrRefreshTransient)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if err != nil || len(raw) > 1<<20 {
-		return Tokens{}, fmt.Errorf("%w: invalid Google token response", ErrRefreshTransient)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Tokens{}, googleRefusal(resp.StatusCode, resp.Header, raw)
-	}
-	var doc struct {
-		Access    string `json:"access_token"`
-		Refresh   string `json:"refresh_token"`
-		ExpiresIn int    `json:"expires_in"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return Tokens{}, fmt.Errorf("%w: invalid Google token response", ErrRefreshTransient)
-	}
-	if doc.Access == "" {
-		return Tokens{}, fmt.Errorf("%w: incomplete Google token response", ErrRefreshPermanent)
-	}
-	if doc.Refresh == "" {
-		doc.Refresh = previous
-	}
-	if doc.Refresh == "" {
-		return Tokens{}, fmt.Errorf("%w: Google sent no refresh token", ErrRefreshPermanent)
-	}
-	if !validTokenText(doc.Access) || !validTokenText(doc.Refresh) || doc.ExpiresIn <= 0 || doc.ExpiresIn > maxAntigravityLifetime {
-		return Tokens{}, fmt.Errorf("%w: invalid Google token response", ErrRefreshTransient)
-	}
-	return Tokens{AccessToken: doc.Access, RefreshToken: doc.Refresh, ExpiresIn: doc.ExpiresIn}, nil
 }
 
 func googleRefusal(status int, header http.Header, raw []byte) error {

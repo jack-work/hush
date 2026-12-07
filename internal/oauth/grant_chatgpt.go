@@ -5,9 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -46,8 +43,7 @@ func (chatGPTGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable
 	if cfg.TokenURL != ChatGPTTokenURL || cfg.ClientID != ChatGPTClientID || durable == "" {
 		return Tokens{}, fmt.Errorf("%w: invalid ChatGPT credential configuration", ErrRefreshPermanent)
 	}
-	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {ChatGPTClientID}, "refresh_token": {durable}}
-	return chatGPTTokenRequest(ctx, doer, form, durable)
+	return ChatGPTEndpoint().refresh(ctx, doer, durable)
 }
 
 type chatGPTIdentity struct {
@@ -78,65 +74,25 @@ func chatGPTClaims(token string) (chatGPTIdentity, error) {
 	return chatGPTIdentity{AccountID: doc.Auth.AccountID, ExpiresAt: doc.Exp}, nil
 }
 
-func chatGPTTokenRequest(ctx context.Context, doer httpDoer, form url.Values, previous string) (Tokens, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ChatGPTTokenURL, strings.NewReader(form.Encode()))
+func identifyChatGPT(access, id string, tok *Tokens) error {
+	claims, err := chatGPTClaims(access)
 	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: cannot build ChatGPT request", ErrRefreshTransient)
+		return fmt.Errorf("%w: invalid ChatGPT access token", ErrRefreshPermanent)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	client, ok := refusingRedirects(doer)
-	if !ok {
-		return Tokens{}, fmt.Errorf("%w: no client that refuses redirects for the ChatGPT token request", ErrRefreshTransient)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: ChatGPT token service unreachable", ErrRefreshTransient)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if err != nil || len(raw) > 1<<20 {
-		return Tokens{}, fmt.Errorf("%w: invalid ChatGPT token response", ErrRefreshTransient)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Tokens{}, fmt.Errorf("%w: ChatGPT token request refused (HTTP %d)", classifyRefusal(resp.StatusCode, resp.Header, raw), resp.StatusCode)
-	}
-	var doc struct {
-		Access    string `json:"access_token"`
-		Refresh   string `json:"refresh_token"`
-		ID        string `json:"id_token"`
-		ExpiresIn int    `json:"expires_in"`
-	}
-	if json.Unmarshal(raw, &doc) != nil || doc.Access == "" {
-		return Tokens{}, fmt.Errorf("%w: incomplete ChatGPT token response", ErrRefreshPermanent)
-	}
-	claims, err := chatGPTClaims(doc.Access)
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: invalid ChatGPT access token", ErrRefreshPermanent)
-	}
-	if doc.ID != "" {
-		identity, err := chatGPTClaims(doc.ID)
+	if id != "" {
+		identity, err := chatGPTClaims(id)
 		if err != nil || identity.AccountID != claims.AccountID {
-			return Tokens{}, fmt.Errorf("%w: ChatGPT identity mismatch", ErrRefreshPermanent)
+			return fmt.Errorf("%w: ChatGPT identity mismatch", ErrRefreshPermanent)
 		}
 	}
 	lifetime := int(time.Until(time.Unix(claims.ExpiresAt, 0)).Seconds())
-	if doc.ExpiresIn > 0 && doc.ExpiresIn < lifetime {
-		lifetime = doc.ExpiresIn
+	if tok.ExpiresIn > 0 && tok.ExpiresIn < lifetime {
+		lifetime = tok.ExpiresIn
 	}
 	if lifetime <= 0 {
-		return Tokens{}, fmt.Errorf("%w: expired ChatGPT access token", ErrRefreshPermanent)
+		return fmt.Errorf("%w: expired ChatGPT access token", ErrRefreshPermanent)
 	}
-	if doc.Refresh == "" {
-		doc.Refresh = previous
-	}
-	if doc.Refresh == "" {
-		return Tokens{}, fmt.Errorf("%w: missing ChatGPT refresh token", ErrRefreshPermanent)
-	}
-	return Tokens{AccessToken: doc.Access, RefreshToken: doc.Refresh, ExpiresIn: lifetime, Metadata: map[string]string{"account_id": claims.AccountID}}, nil
-}
-
-func ExchangeChatGPTCode(ctx context.Context, c *http.Client, code, verifier string) (Tokens, error) {
-	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {ChatGPTClientID}, "code": {code}, "redirect_uri": {ChatGPTRedirectURI}, "code_verifier": {verifier}}
-	return chatGPTTokenRequest(ctx, c, form, "")
+	tok.ExpiresIn = lifetime
+	tok.Metadata = map[string]string{"account_id": claims.AccountID}
+	return nil
 }

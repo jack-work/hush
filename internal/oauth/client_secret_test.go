@@ -78,7 +78,7 @@ func TestTheClientSecretRidesTheExchangeAndTheRefreshAndNoErrorOrLogCarriesIt(t 
 		}
 		fmt.Fprint(w, `{"access_token":"ya29.first","refresh_token":"1//first","expires_in":3599}`)
 	})
-	if _, err := ExchangeAntigravityCode(context.Background(), client, "the-code", "v", AntigravityRedirect(8085), path); err != nil {
+	if _, err := AntigravityEndpoint(AntigravityRedirect(8085), path).ExchangeCode(context.Background(), client, "the-code", "", "v"); err != nil {
 		t.Fatal(err)
 	}
 	cfg := antigravityConfig()
@@ -89,7 +89,7 @@ func TestTheClientSecretRidesTheExchangeAndTheRefreshAndNoErrorOrLogCarriesIt(t 
 	if forms[0].Get("client_secret") != fakeClientSecret || forms[1].Get("client_secret") != fakeClientSecret || forms[0].Get("redirect_uri") != "http://127.0.0.1:8085/oauth2callback" {
 		t.Fatalf("forms %v", forms)
 	}
-	if _, err := ExchangeAntigravityCode(context.Background(), client, "c", "v", AntigravityRedirectURI, ""); err != nil || forms[2].Has("client_secret") {
+	if _, err := AntigravityEndpoint(AntigravityRedirectURI, "").ExchangeCode(context.Background(), client, "c", "", "v"); err != nil || forms[2].Has("client_secret") {
 		t.Fatalf("no secret file must keep today's secretless exchange: %v %v", err, forms[2])
 	}
 	fail = true
@@ -99,7 +99,7 @@ func TestTheClientSecretRidesTheExchangeAndTheRefreshAndNoErrorOrLogCarriesIt(t 
 	if got := m.withClientSecretFile(antigravityConfig()); got.ClientSecretFile != path {
 		t.Fatalf("the manager did not hand the secret file to the grant: %+v", got)
 	}
-	_, exchangeErr := ExchangeAntigravityCode(context.Background(), client, "c", "v", AntigravityRedirectURI, path)
+	_, exchangeErr := AntigravityEndpoint(AntigravityRedirectURI, path).ExchangeCode(context.Background(), client, "c", "", "v")
 	_, refreshErr := (antigravityGrant{}).Mint(context.Background(), client, cfg, "1//first")
 	for _, err := range []error{exchangeErr, refreshErr} {
 		if err == nil || strings.Contains(err.Error(), fakeClientSecret) || strings.Contains(err.Error(), "CANARY") {

@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -82,9 +81,9 @@ func runOAuthLogin(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	tokens, err := exchangeCode(tokURL, clientID, login.code, login.state, redirURI, login.verifier)
+	tokens, err := oauth.GenericEndpoint(tokURL, clientID, redirURI).ExchangeCode(context.Background(), &http.Client{Timeout: 30 * time.Second}, login.code, login.state, login.verifier)
 	if err != nil {
-		return err
+		return fmt.Errorf("token exchange: %w", err)
 	}
 
 	if err := c.OAuthRegister(client.OAuthRegisterRequest{
@@ -94,15 +93,15 @@ func runOAuthLogin(cmd *cobra.Command, args []string) error {
 		RedirectURI:  redirURI,
 		ClientID:     clientID,
 		Scopes:       scopes,
-		AccessToken:  tokens.access,
-		RefreshToken: tokens.refresh,
-		ExpiresIn:    tokens.expiresIn,
+		AccessToken:  tokens.AccessToken,
+		RefreshToken: tokens.RefreshToken,
+		ExpiresIn:    tokens.ExpiresIn,
 	}); err != nil {
 		return fmt.Errorf("register with agent: %w", err)
 	}
 
 	fmt.Fprintf(os.Stderr, "Logged in. Registered %q with the hush agent (access token expires in %d seconds).\n",
-		name, tokens.expiresIn)
+		name, tokens.ExpiresIn)
 	return nil
 }
 
@@ -132,58 +131,6 @@ func readPastedLogin(in *bufio.Reader, out io.Writer, open func(string), authURL
 		return pastedLogin{}, err
 	}
 	return pastedLogin{code: code, state: state, verifier: pkce.Verifier}, nil
-}
-
-type rawTokens struct {
-	access    string
-	refresh   string
-	expiresIn int
-}
-
-func exchangeCode(tokenURL, clientID, code, state, redirectURI, verifier string) (rawTokens, error) {
-	body, _ := json.Marshal(map[string]string{
-		"grant_type":    "authorization_code",
-		"client_id":     clientID,
-		"code":          code,
-		"state":         state,
-		"redirect_uri":  redirectURI,
-		"code_verifier": verifier,
-	})
-
-	httpClient := &http.Client{Timeout: 30 * time.Second}
-	req, err := http.NewRequest("POST", tokenURL, strings.NewReader(string(body)))
-	if err != nil {
-		return rawTokens{}, fmt.Errorf("build token request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return rawTokens{}, fmt.Errorf("token exchange: %w", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return rawTokens{}, fmt.Errorf("token exchange failed (%d): %s", resp.StatusCode, oauth.EndpointDetail(respBody, code, verifier, state))
-	}
-
-	var parsed struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int    `json:"expires_in"`
-	}
-	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return rawTokens{}, fmt.Errorf("parse token response: %w", err)
-	}
-	if parsed.AccessToken == "" || parsed.RefreshToken == "" {
-		return rawTokens{}, fmt.Errorf("token endpoint returned empty access or refresh token")
-	}
-	return rawTokens{
-		access:    parsed.AccessToken,
-		refresh:   parsed.RefreshToken,
-		expiresIn: parsed.ExpiresIn,
-	}, nil
 }
 
 // openBrowser makes a best effort and never fails a login: on a headless

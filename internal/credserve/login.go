@@ -3,9 +3,7 @@
 package credserve
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -128,7 +126,7 @@ func (l *Login) pasteLogin(ctx context.Context, in Instance) (oauth.Tokens, erro
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	return exchangeCode(ctx, l.Client, in, code, state, pkce.Verifier)
+	return oauth.GenericEndpoint(in.TokenURL, in.ClientID, in.RedirectURI).ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
 }
 
 func (l *Login) anthropicLogin(ctx context.Context, in Instance) (oauth.Tokens, error) {
@@ -152,49 +150,11 @@ func (l *Login) anthropicLogin(ctx context.Context, in Instance) (oauth.Tokens, 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	return oauth.ExchangeAnthropicCode(ctx, l.Client, code, state, pkce.Verifier)
+	return oauth.AnthropicEndpoint().ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
 }
 
 func anthropicAuthorizeURL(pkce oauth.PKCE, state string) string {
 	return oauth.PasteAuthorizeURL(oauth.AnthropicAuthorizeURL, oauth.AnthropicClientID, oauth.AnthropicRedirectURI, oauth.AnthropicScopes, pkce, state)
-}
-
-func exchangeCode(ctx context.Context, c *http.Client, in Instance, code, state, verifier string) (oauth.Tokens, error) {
-	body, _ := json.Marshal(map[string]string{
-		"grant_type":    "authorization_code",
-		"client_id":     in.ClientID,
-		"code":          code,
-		"state":         state,
-		"redirect_uri":  in.RedirectURI,
-		"code_verifier": verifier,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, in.TokenURL, bytes.NewReader(body))
-	if err != nil {
-		return oauth.Tokens{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.Do(req)
-	if err != nil {
-		return oauth.Tokens{}, fmt.Errorf("token exchange: %w", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		return oauth.Tokens{}, fmt.Errorf("token exchange %d: %s", resp.StatusCode, oauth.EndpointDetail(raw, code, verifier, state))
-	}
-	var parsed struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int    `json:"expires_in"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return oauth.Tokens{}, errors.New("token exchange: the answer is not JSON")
-	}
-	if parsed.AccessToken == "" || parsed.RefreshToken == "" {
-		return oauth.Tokens{}, errors.New("token exchange: no access or refresh token in the answer")
-	}
-	return oauth.Tokens{AccessToken: parsed.AccessToken, RefreshToken: parsed.RefreshToken, ExpiresIn: parsed.ExpiresIn}, nil
 }
 
 func (l *Login) copilot(ctx context.Context, in Instance) (oauth.Tokens, error) {

@@ -82,5 +82,5 @@ func (l *Login) chatGPT(ctx context.Context, in Instance) (oauth.Tokens, error) 
 	if result.err != nil {
 		return oauth.Tokens{}, result.err
 	}
-	return oauth.ExchangeChatGPTCode(ctx, l.Client, result.code, pkce.Verifier)
+	return oauth.ChatGPTEndpoint().ExchangeCode(ctx, l.Client, result.code, "", pkce.Verifier)
 }

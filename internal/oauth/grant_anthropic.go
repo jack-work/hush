@@ -2,12 +2,7 @@ package oauth
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
 )
 
 const GrantAnthropic = "anthropic"
@@ -55,67 +50,5 @@ func (anthropicGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durab
 	if !AnthropicPinned(cfg) || durable == "" {
 		return Tokens{}, fmt.Errorf("%w: invalid Anthropic credential configuration", ErrRefreshPermanent)
 	}
-	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {AnthropicClientID}, "refresh_token": {durable}}
-	return anthropicTokenRequest(ctx, doer, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), durable)
-}
-
-func anthropicTokenRequest(ctx context.Context, doer httpDoer, contentType string, body io.Reader, previous string) (Tokens, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, AnthropicTokenURL, body)
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: cannot build Anthropic request", ErrRefreshTransient)
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Accept", "application/json")
-	client, ok := refusingRedirects(doer)
-	if !ok {
-		return Tokens{}, fmt.Errorf("%w: no client that refuses redirects for the Anthropic token request", ErrRefreshTransient)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: Anthropic token service unreachable", ErrRefreshTransient)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if err != nil || len(raw) > 1<<20 {
-		return Tokens{}, fmt.Errorf("%w: invalid Anthropic token response", ErrRefreshTransient)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Tokens{}, fmt.Errorf("%w: Anthropic token request refused (HTTP %d)", classifyRefusal(resp.StatusCode, resp.Header, raw), resp.StatusCode)
-	}
-	var doc struct {
-		Access    string `json:"access_token"`
-		Refresh   string `json:"refresh_token"`
-		ExpiresIn int    `json:"expires_in"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return Tokens{}, fmt.Errorf("%w: invalid Anthropic token response", ErrRefreshTransient)
-	}
-	if doc.Access == "" {
-		return Tokens{}, fmt.Errorf("%w: incomplete Anthropic token response", ErrRefreshPermanent)
-	}
-	if doc.Refresh == "" {
-		doc.Refresh = previous
-	}
-	if doc.Refresh == "" {
-		return Tokens{}, fmt.Errorf("%w: missing Anthropic refresh token", ErrRefreshPermanent)
-	}
-	if !validTokenText(doc.Access) || !validTokenText(doc.Refresh) || doc.ExpiresIn <= 0 || doc.ExpiresIn > maxAnthropicLifetime {
-		return Tokens{}, fmt.Errorf("%w: invalid Anthropic token response", ErrRefreshTransient)
-	}
-	return Tokens{AccessToken: doc.Access, RefreshToken: doc.Refresh, ExpiresIn: doc.ExpiresIn}, nil
-}
-
-func ExchangeAnthropicCode(ctx context.Context, doer httpDoer, code, state, verifier string) (Tokens, error) {
-	body, err := json.Marshal(map[string]string{
-		"grant_type":    "authorization_code",
-		"client_id":     AnthropicClientID,
-		"code":          code,
-		"state":         state,
-		"redirect_uri":  AnthropicRedirectURI,
-		"code_verifier": verifier,
-	})
-	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: cannot build Anthropic request", ErrRefreshTransient)
-	}
-	return anthropicTokenRequest(ctx, doer, "application/json", strings.NewReader(string(body)), "")
+	return AnthropicEndpoint().refresh(ctx, doer, durable)
 }

@@ -75,5 +75,5 @@ func (l *Login) antigravityLogin(ctx context.Context, in Instance) (oauth.Tokens
 	if !ok {
 		return oauth.Tokens{}, errors.New("expected this login's " + oauth.AntigravityRedirectURI + " address with its state and code")
 	}
-	return oauth.ExchangeAntigravityCode(ctx, l.Client, code, pkce.Verifier, oauth.AntigravityRedirectURI, in.ClientSecretFile)
+	return oauth.AntigravityEndpoint(oauth.AntigravityRedirectURI, in.ClientSecretFile).ExchangeCode(ctx, l.Client, code, "", pkce.Verifier)
 }

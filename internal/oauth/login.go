@@ -3,7 +3,6 @@ package oauth
 import (
 	"context"
 	"errors"
-	"net/url"
 )
 
 var ErrOperationBusy = errors.New("oauth: credential operation busy")
@@ -42,22 +41,21 @@ func (m *Manager) CancelLogin(name string) {
 func (m *Manager) CompleteChatGPTLogin(ctx context.Context, cfg Config, code, verifier string) error {
 	pinned := cfg.Grant == GrantChatGPT && cfg.TokenURL == ChatGPTTokenURL && cfg.ClientID == ChatGPTClientID && cfg.AuthorizeURL == ChatGPTAuthorizeURL && cfg.RedirectURI == ChatGPTRedirectURI
 	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		form := url.Values{"grant_type": {"authorization_code"}, "client_id": {ChatGPTClientID}, "code": {code}, "redirect_uri": {ChatGPTRedirectURI}, "code_verifier": {verifier}}
-		return chatGPTTokenRequest(ctx, client, form, "")
+		return ChatGPTEndpoint().ExchangeCode(ctx, client, code, "", verifier)
 	})
 }
 
 func (m *Manager) CompleteAnthropicLogin(ctx context.Context, cfg Config, code, state, verifier string) error {
 	pinned := cfg.Grant == GrantAnthropic && AnthropicPinned(cfg)
 	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		return ExchangeAnthropicCode(ctx, client, code, state, verifier)
+		return AnthropicEndpoint().ExchangeCode(ctx, client, code, state, verifier)
 	})
 }
 
 func (m *Manager) CompleteAntigravityLogin(ctx context.Context, cfg Config, code, verifier, redirectURI string) error {
 	pinned := cfg.Grant == GrantAntigravity && AntigravityPinned(cfg)
 	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		return ExchangeAntigravityCode(ctx, client, code, verifier, redirectURI, m.withClientSecretFile(cfg).ClientSecretFile)
+		return AntigravityEndpoint(redirectURI, m.withClientSecretFile(cfg).ClientSecretFile).ExchangeCode(ctx, client, code, "", verifier)
 	})
 }
 

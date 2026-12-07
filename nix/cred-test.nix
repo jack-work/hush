@@ -66,7 +66,7 @@ pkgs.testers.runNixOSTest {
         audit = true;
       };
       instances.chatgpt-personal.kind = "chatgpt";
-      instances.fakelabs = { kind = "static"; lease = "10m"; audit = true; };
+      instances.fakelabs = { kind = "static"; lease = "10m"; audit = true; exclusive = true; };
       # A principal with its own socket: outsider may read anthropic-work and fakelabs there and nothing else.
       principals.keel = { users = [ "outsider" ]; credentials = [ "anthropic-work" "fakelabs" ]; };
       # LoadCredential: lc-granted may read anthropic-work as "token" and nothing else; lc-ungranted has no grant.

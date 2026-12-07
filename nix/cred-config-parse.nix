@@ -12,7 +12,8 @@ let
       redirectUri = "https://console.example/oauth/code/callback";
     };
   };
-  rendered = extra: (nixpkgs.lib.nixosSystem {
+  rendered = extra: (system extra).config.environment.etc."hush/config.toml".source;
+  system = extra: (nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
     modules = [
       self.nixosModules.hush
@@ -29,7 +30,9 @@ let
         } // extra;
       }
     ];
-  }).config.environment.etc."hush/config.toml".source;
+  });
+  staticNeedsExclusive = nixpkgs.lib.any (a: !a.assertion && nixpkgs.lib.hasInfix "is kind static and needs exclusive = true" a.message)
+    (system { instances = instances // { loose = { kind = "static"; }; }; }).config.assertions;
 
   cases = {
     default = rendered { };
@@ -43,7 +46,7 @@ let
       };
       principals.gw = { users = [ "root" ]; credentials = [ "gh-admin" "gh-release" ]; };
     };
-    static = rendered { instances = instances // { fakelabs = { kind = "static"; lease = "10m"; tags = [ "fakelabs" ]; attrs = [ "fakelabs.api.key" ]; }; }; };
+    static = rendered { instances = instances // { fakelabs = { kind = "static"; lease = "10m"; exclusive = true; tags = [ "fakelabs" ]; attrs = [ "fakelabs.api.key" ]; }; }; };
   };
 
   refused = pkgs.writeText "refused.toml" ''
@@ -58,6 +61,7 @@ let
     socket = "/run/hush/drop.sock"
   '';
 in
+assert staticNeedsExclusive;
 pkgs.runCommand "hush-cred-config-parse" { nativeBuildInputs = [ hush ]; } ''
   export HOME=$TMPDIR
   loads() {

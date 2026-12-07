@@ -260,7 +260,7 @@ let
 
   hushSockets = let
     L = layouts.hush;
-    shared = lib.attrNames (lib.filterAttrs (_: i: !i.exclusive && i.kind != "static") hushCfg.instances);
+    shared = lib.attrNames (lib.filterAttrs (_: i: !i.exclusive) hushCfg.instances);
     builtin =
       lib.optionalAttrs (hushCfg.credUsers != [ ] && shared != [ ]) {
         cred = { users = hushCfg.credUsers; credentials = shared; login = false; refresh = false; refreshCredentials = [ ]; socketPath = hushCfg.socketPath; };
@@ -448,6 +448,9 @@ let
         else i.appId == null && i.installationId == null && i.keyFile == null && i.permissions == { } && i.repositories == [ ];
       message = if isApp i then "${L.option}: instance ${name} is kind github-app and needs appId, installationId, keyFile, permissions and exclusive = true"
         else "${L.option}: instance ${name}: appId, installationId, keyFile, permissions and repositories belong to kind github-app";
+    }) cfg.instances ++ lib.mapAttrsToList (name: i: {
+      assertion = i.kind != "static" || i.exclusive;
+      message = "${L.option}: instance ${name} is kind static and needs exclusive = true: a static key goes only to the principals that name it";
     }) cfg.instances ++ lib.concatLists (lib.mapAttrsToList (unit: grants: lib.mapAttrsToList (id: c: {
       assertion = !(cfg.instances ? ${c}) || !cfg.instances.${c}.exclusive;
       message = "${L.option}: unitGrants.${unit}.${id} grants ${c}, which is exclusive to the principals that name it, never by LoadCredential";

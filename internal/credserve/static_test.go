@@ -46,9 +46,11 @@ allow_user = "hush"
 [instances.%s]
 kind = "static"
 lease = "10m"
+exclusive = true
 
 [instances.other-key]
 kind = "static"
+exclusive = true
 
 [instances.plan-seat]
 kind = "refresh_token"
@@ -209,8 +211,8 @@ func TestStaticWithoutASecretIsStaleUntilOneIsPut(t *testing.T) {
 	if st[staticName].State != stateStale || st[staticName].Kind != KindStatic {
 		t.Fatalf("status %+v", st[staticName])
 	}
-	if refresh := r.do("owner", http.MethodPost, "/refresh/"+staticName, ""); refresh.status != 503 {
-		t.Fatalf("refresh without a secret: %d %q", refresh.status, refresh.raw)
+	if refresh := r.do("owner", http.MethodPost, "/refresh/"+staticName, ""); refresh.status != 403 || refresh.Error != "not_granted" {
+		t.Fatalf("refresh of an exclusive key on the owner socket: %d %q", refresh.status, refresh.raw)
 	}
 	r.put("drop", staticName, staticSecret)
 	if err := json.Unmarshal([]byte(r.do("owner", http.MethodGet, "/status", "").raw), &st); err != nil {
@@ -219,8 +221,8 @@ func TestStaticWithoutASecretIsStaleUntilOneIsPut(t *testing.T) {
 	if st[staticName].State != stateOK || strings.Contains(fmt.Sprint(st), staticSecret) {
 		t.Fatalf("status after put %+v", st[staticName])
 	}
-	if refresh := r.do("owner", http.MethodPost, "/refresh/"+staticName, ""); refresh.status != 200 || strings.Contains(refresh.raw, staticSecret) {
-		t.Fatalf("refresh: %d %q", refresh.status, refresh.raw)
+	if refresh := r.do("owner", http.MethodPost, "/refresh/"+staticName, ""); refresh.status != 403 || strings.Contains(refresh.raw, staticSecret) {
+		t.Fatalf("refresh after a put, on the owner socket: %d %q", refresh.status, refresh.raw)
 	}
 }
 
@@ -294,12 +296,16 @@ func TestStaticConfigValidation(t *testing.T) {
 		_, err := ParseConfig([]byte(fmt.Sprintf("recipient = %q\nallow_user = \"hush\"\n[instances.k]\n%s\n", key.Recipient().String(), instance)))
 		return err
 	}
-	for _, good := range []string{`kind = "static"`, `kind = "static"` + "\n" + `lease = "1m"`, `kind = "static"` + "\n" + `lease = "24h"`} {
+	ex := "\n" + `exclusive = true`
+	for _, good := range []string{`kind = "static"` + ex, `kind = "static"` + "\n" + `lease = "1m"` + ex, `kind = "static"` + "\n" + `lease = "24h"` + ex} {
 		if err := parse(good); err != nil {
 			t.Errorf("%q: %v", good, err)
 		}
 	}
 	for _, bad := range []string{
+		`kind = "static"`,
+		`kind = "static"` + "\n" + `lease = "10m"`,
+		`kind = "static"` + "\n" + `exclusive = false`,
 		`kind = "static"` + "\n" + `token_url = "https://plan.example/token"`,
 		`kind = "static"` + "\n" + `client_id = "c"`,
 		`kind = "static"` + "\n" + `command = ["/bin/true"]`,
@@ -329,5 +335,26 @@ func TestConsentGrantsNeverReachAStaticSecret(t *testing.T) {
 	}
 	if a := r.do("drop", http.MethodGet, "/cred/plan-seat", ""); a.Error != "credential_stale" {
 		t.Fatalf("the consent row for an OAuth instance did not pass the grant check: %d %q", a.status, a.raw)
+	}
+}
+
+func TestAStaticKeyIsNeverGrantedToTheBuiltinPrincipals(t *testing.T) {
+	key, _ := age.GenerateX25519Identity()
+	for _, builtin := range []string{"cred", "drop"} {
+		_, err := ParseConfig([]byte(fmt.Sprintf(`
+recipient = %q
+allow_user = "hush"
+
+[instances.k]
+kind = "static"
+exclusive = true
+
+[principals.%s]
+users = ["fig"]
+credentials = ["k"]
+`, key.Recipient().String(), builtin)))
+		if err == nil || !strings.Contains(err.Error(), "exclusive") {
+			t.Errorf("a static key listed for the builtin %s principal: %v", builtin, err)
+		}
 	}
 }

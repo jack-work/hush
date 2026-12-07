@@ -37,6 +37,9 @@ func (in Instance) validateStatic(name string) error {
 	if _, err := in.staticLease(); err != nil {
 		return fmt.Errorf("cred config: instance %s: %v", name, err)
 	}
+	if !in.Exclusive {
+		return fmt.Errorf("cred config: instance %s: kind %q requires exclusive = true: a static key goes only to the principals that name it", name, KindStatic)
+	}
 	return nil
 }
 

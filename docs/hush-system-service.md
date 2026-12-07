@@ -71,7 +71,7 @@ name   = "anthropic-work"
   The reply is `{"stored": true}`. A second put replaces the key; readers pick
   it up when their lease ends, or at once after an upstream 401. The key is
   served only on the socket of a principal whose `credentials` list it
-  (`principals.rou2.credentials = [ "explabs" ]`), never on the cred socket.
+  (`principals.router.credentials = [ "explabs" ]`), never on the cred socket.
 
 - ChatGPT, Copilot, Anthropic and Antigravity, from a person in `dropUsers`, with the
   minter running:

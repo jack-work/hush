@@ -59,12 +59,12 @@ token_url = "https://plan.example/oauth/token"
 redirect_uri = "https://plan.example/callback"
 client_id = "client-1"
 
-[principals.rou2]
-users = ["rou2"]
+[principals.gateway]
+users = ["gateway"]
 credentials = [%q, "plan-seat"]
 
 [principals.drop]
-users = ["jack"]
+users = ["user1"]
 login = true
 `, key.Recipient().String(), staticName, staticName)))
 	if err != nil {
@@ -95,8 +95,8 @@ func (r *staticRig) start() {
 	t.Cleanup(func() { _ = mgr.Stop() })
 	r.srv = NewServer(r.cfg, mgr, uid, log.New(r.logs, "", 0))
 	r.srv.SetPrincipals(map[string]PrincipalAuth{
-		"rou2": {Name: "rou2", UIDs: map[uint32]bool{uid: true}, Credentials: map[string]bool{staticName: true, "plan-seat": true}},
-		"drop": {Name: "drop", UIDs: map[uint32]bool{uid: true}, Credentials: map[string]bool{}, Login: true},
+		"gateway": {Name: "gateway", UIDs: map[uint32]bool{uid: true}, Credentials: map[string]bool{staticName: true, "plan-seat": true}},
+		"drop":    {Name: "drop", UIDs: map[uint32]bool{uid: true}, Credentials: map[string]bool{}, Login: true},
 	}, true)
 	r.srv.SetSecretDir(filepath.Join(r.stateDir, "secret"), []age.Identity{r.key})
 	dir, err := os.MkdirTemp("", "credsock-*")
@@ -107,7 +107,7 @@ func (r *staticRig) start() {
 	hs := r.srv.HTTPServer()
 	t.Cleanup(func() { hs.Close() })
 	r.clients = map[string]*http.Client{}
-	for _, p := range []string{"owner", "rou2", "drop"} {
+	for _, p := range []string{"owner", "gateway", "drop"} {
 		sock := filepath.Join(dir, p+".sock")
 		ln, err := net.Listen("unix", sock)
 		if err != nil {
@@ -156,7 +156,7 @@ func TestStaticSecretPutOnTheDropBoxIsServedToItsPrincipal(t *testing.T) {
 		t.Fatalf("put: %d %q", a.status, a.raw)
 	}
 	before := time.Now()
-	got := r.do("rou2", http.MethodGet, "/cred/"+staticName, "")
+	got := r.do("gateway", http.MethodGet, "/cred/"+staticName, "")
 	if got.status != 200 || got.Token != staticSecret || got.Name != staticName {
 		t.Fatalf("serve: %d %q", got.status, got.raw)
 	}
@@ -187,20 +187,20 @@ func TestStaticSecretIsServedAfterARestartAndReplacedByTheNextPut(t *testing.T) 
 		t.Fatalf("owner put: %d %q", a.status, a.raw)
 	}
 	r.start()
-	if got := r.do("rou2", http.MethodGet, "/cred/"+staticName, ""); got.Token != staticSecret {
+	if got := r.do("gateway", http.MethodGet, "/cred/"+staticName, ""); got.Token != staticSecret {
 		t.Fatalf("after restart: %d %q", got.status, got.raw)
 	}
 	if a := r.put("drop", staticName, staticSecret+"-rotated"); a.status != 200 {
 		t.Fatalf("second put: %d %q", a.status, a.raw)
 	}
-	if got := r.do("rou2", http.MethodGet, "/cred/"+staticName, ""); got.Token != staticSecret+"-rotated" {
+	if got := r.do("gateway", http.MethodGet, "/cred/"+staticName, ""); got.Token != staticSecret+"-rotated" {
 		t.Fatalf("after rotation: %d %q", got.status, got.raw)
 	}
 }
 
 func TestStaticWithoutASecretIsStaleUntilOneIsPut(t *testing.T) {
 	r := newStaticRig(t)
-	a := r.do("rou2", http.MethodGet, "/cred/"+staticName, "")
+	a := r.do("gateway", http.MethodGet, "/cred/"+staticName, "")
 	if a.status != 503 || a.Error != "credential_stale" || a.Reason != reasonSignIn {
 		t.Fatalf("got %d %q", a.status, a.raw)
 	}
@@ -234,7 +234,7 @@ func TestStaticPutRefusals(t *testing.T) {
 		name, on, method, path, body string
 		status                       int
 	}{
-		{"a principal without login", "rou2", http.MethodPut, "/secret/" + staticName, ok, 404},
+		{"a principal without login", "gateway", http.MethodPut, "/secret/" + staticName, ok, 404},
 		{"POST", "drop", http.MethodPost, "/secret/" + staticName, ok, 405},
 		{"GET", "drop", http.MethodGet, "/secret/" + staticName, "", 405},
 		{"an OAuth instance", "drop", http.MethodPut, "/secret/plan-seat", ok, 404},
@@ -257,7 +257,7 @@ func TestStaticPutRefusals(t *testing.T) {
 			}
 		})
 	}
-	if got := r.do("rou2", http.MethodGet, "/cred/"+staticName, ""); got.Token != staticSecret {
+	if got := r.do("gateway", http.MethodGet, "/cred/"+staticName, ""); got.Token != staticSecret {
 		t.Fatalf("a refused put changed the secret: %q", got.raw)
 	}
 	if _, err := os.Stat(filepath.Join(r.stateDir, "secret", "plan-seat")); !os.IsNotExist(err) {
@@ -281,7 +281,7 @@ func TestStaticSecretSealedToAnotherIdentityIsUnreadableNotStale(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.stateDir, "secret", staticName), []byte(sealed+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := r.do("rou2", http.MethodGet, "/cred/"+staticName, "")
+	a := r.do("gateway", http.MethodGet, "/cred/"+staticName, "")
 	if a.status != 503 || a.Error != "secret_unreadable" || strings.Contains(a.raw, staticSecret) {
 		t.Fatalf("got %d %q", a.status, a.raw)
 	}
@@ -324,11 +324,11 @@ func TestStaticConfigValidation(t *testing.T) {
 func TestConsentGrantsNeverReachAStaticSecret(t *testing.T) {
 	r := newStaticRig(t)
 	path, put := consentFile(t)
-	put(grantsFile(grantRow("rou2", "other-key", time.Hour), grantRow("drop", staticName, time.Hour), grantRow("drop", "plan-seat", time.Hour)))
+	put(grantsFile(grantRow("gateway", "other-key", time.Hour), grantRow("drop", staticName, time.Hour), grantRow("drop", "plan-seat", time.Hour)))
 	r.cfg.ConsentGrants = path
 	r.put("drop", staticName, staticSecret)
 	r.put("drop", "other-key", staticSecret+"-other")
-	for _, c := range []struct{ on, name string }{{"rou2", "other-key"}, {"drop", staticName}} {
+	for _, c := range []struct{ on, name string }{{"gateway", "other-key"}, {"drop", staticName}} {
 		if a := r.do(c.on, http.MethodGet, "/cred/"+c.name, ""); a.status != 403 || a.Error != "not_granted" || strings.Contains(a.raw, staticSecret) {
 			t.Fatalf("a consent row gave %s %s: %d %q", c.on, c.name, a.status, a.raw)
 		}

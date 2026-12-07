@@ -264,7 +264,7 @@ func TestJWTSVIDRoundTripsAndVerifyRefuses(t *testing.T) {
 	kid, _ := ca.JWTKeyID("alpha", &key.PublicKey)
 	b := &bundle.Bundle{TrustDomain: "example", JWTAuthorities: map[string]crypto.PublicKey{kid: &key.PublicKey}}
 	sid := id(t, "spiffe://example/node/alpha/figaro/abc")
-	tok, exp, err := ca.IssueJWTSVID(key, kid, sid, []string{"figaro-door", "alpha"}, now, 0)
+	tok, exp, err := ca.IssueJWTSVID(key, kid, sid, []string{"figaro-endpoint", "alpha"}, now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

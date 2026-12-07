@@ -36,6 +36,13 @@ let
     narrowed = rendered { dropRefresh = [ "anthropic-work" ]; };
     no-refresh = rendered { dropRefresh = [ ]; };
     client-secret = rendered { instances = instances // { gemini = { kind = "antigravity"; clientSecretFile = "/run/secrets/hush-gemini-client-secret"; }; }; };
+    github-app = rendered {
+      instances = instances // {
+        gh-admin = { kind = "github-app"; appId = "31337"; installationId = "4040404"; keyFile = "/run/secrets/gh-app"; exclusive = true; permissions = { administration = "write"; metadata = "read"; }; };
+        gh-release = { kind = "github-app"; appId = "31337"; installationId = "4040404"; keyFile = "/run/secrets/gh-app"; exclusive = true; permissions.contents = "write"; repositories = [ "alpha-repo" ]; };
+      };
+      principals.gw = { users = [ "root" ]; credentials = [ "gh-admin" "gh-release" ]; };
+    };
   };
 
   refused = pkgs.writeText "refused.toml" ''
@@ -65,6 +72,23 @@ pkgs.runCommand "hush-cred-config-parse" { nativeBuildInputs = [ hush ]; } ''
     loads ${c}
   '') cases)}
   grep -qx 'client_secret_file = "/run/credentials/hush.service/gemini-client-secret"' ${cases.client-secret}
+  grep -qx 'key_file = "/run/credentials/hush.service/gh-admin-app-key"' ${cases.github-app}
+  grep -qx 'key_file = "/run/credentials/hush.service/gh-release-app-key"' ${cases.github-app}
+  grep -qx 'api_url = "https://api.github.com"' ${cases.github-app}
+  grep -qx 'repositories = \["alpha-repo"\]' ${cases.github-app}
+  test "$(grep -cx 'exclusive = true' ${cases.github-app})" = 2
+  if sed -n '/^\[principals.cred\]/,/^\[/p' ${cases.github-app} | grep -q gh-; then
+    echo "the builtin cred principal was granted an App instance" >&2
+    exit 1
+  fi
+  if sed -n '/^\[principals.drop\]/,/^\[/p' ${cases.github-app} | grep -q gh-; then
+    echo "the drop box may refresh an App instance" >&2
+    exit 1
+  fi
+  if grep -q -e key_file -e api_url -e permissions -e tags -e attrs ${cases.default}; then
+    echo "an instance of another kind rendered a github-app key" >&2
+    exit 1
+  fi
   if grep -q client_secret ${cases.default}; then
     echo "an instance with no clientSecretFile rendered one" >&2
     exit 1

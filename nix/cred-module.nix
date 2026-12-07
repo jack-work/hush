@@ -34,7 +34,7 @@ let
 
   instanceType = types.submodule {
     options = {
-      kind = mkOption { type = types.enum [ "anthropic" "antigravity" "refresh_token" "copilot" "chatgpt" "exec" ]; };
+      kind = mkOption { type = types.enum [ "anthropic" "antigravity" "refresh_token" "copilot" "chatgpt" "exec" "github-app" ]; };
       clientId = mkOption { type = types.str; default = ""; };
       tokenUrl = mkOption { type = types.str; default = ""; };
       scopes = mkOption { type = types.str; default = ""; };
@@ -66,6 +66,62 @@ let
           alone by LoadCredential as <instance>-client-secret. Sent on the code exchange and on every refresh. null: no
           secret is sent.
         '';
+      };
+      exclusive = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Serve this instance only on the sockets of principals whose credentials name it. The builtin cred principal,
+          the drop box's refresh list, the admin socket, consent grants and unitGrants never reach it. Required for
+          kind = "github-app".
+        '';
+      };
+      tags = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "test" ];
+        description = "Nix only, never rendered: tags a consumer's Nix (a gateway binding) resolves to exactly one instance key.";
+      };
+      attrs = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "github.app.example-owner" ];
+        description = "Nix only, never rendered: qualified attributes a consumer's Nix resolves to exactly one instance key.";
+      };
+      appId = mkOption {
+        type = types.nullOr (types.strMatching "[1-9][0-9]{0,19}");
+        default = null;
+        description = "kind = \"github-app\" only: the GitHub App's id (not secret).";
+      };
+      installationId = mkOption {
+        type = types.nullOr (types.strMatching "[1-9][0-9]{0,19}");
+        default = null;
+        description = "kind = \"github-app\" only: the id of the App's installation the tokens are minted for (not secret).";
+      };
+      keyFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "/run/secrets/github-app-key";
+        description = ''
+          kind = "github-app" only: host path of the App's private key (PEM), handed to the unit alone by
+          LoadCredential as <instance>-app-key and read at each mint. Several instances may name the same file.
+        '';
+      };
+      permissions = mkOption {
+        type = types.attrsOf (types.enum [ "read" "write" ]);
+        default = { };
+        example = { contents = "write"; metadata = "read"; };
+        description = "kind = \"github-app\" only: the permissions every token of this instance asks for, and the most it accepts.";
+      };
+      repositories = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "kind = \"github-app\" only: narrow every token to these repositories of the installation. Empty: the installation's own selection.";
+      };
+      apiUrl = mkOption {
+        type = types.str;
+        default = "https://api.github.com";
+        description = "kind = \"github-app\" only: the GitHub REST API the tokens are minted at; the egress fence opens its host.";
       };
     };
   };
@@ -194,9 +250,10 @@ let
 
   hushSockets = let
     L = layouts.hush;
+    shared = lib.attrNames (lib.filterAttrs (_: i: !i.exclusive) hushCfg.instances);
     builtin =
-      lib.optionalAttrs (hushCfg.credUsers != [ ]) {
-        cred = { users = hushCfg.credUsers; credentials = lib.attrNames hushCfg.instances; login = false; refresh = false; refreshCredentials = [ ]; socketPath = hushCfg.socketPath; };
+      lib.optionalAttrs (hushCfg.credUsers != [ ] && shared != [ ]) {
+        cred = { users = hushCfg.credUsers; credentials = shared; login = false; refresh = false; refreshCredentials = [ ]; socketPath = hushCfg.socketPath; };
       }
       // lib.optionalAttrs (hushCfg.dropUsers != [ ]) {
         drop = { users = hushCfg.dropUsers; credentials = [ ]; login = true; refresh = hushCfg.dropRefresh != [ ] || hushCfg.consentGrants != null; refreshCredentials = hushCfg.dropRefresh; socketPath = hushCfg.dropSocketPath; };
@@ -225,6 +282,8 @@ let
       // lib.optionalAttrs (p.refreshCredentials != [ ]) { refresh_credentials = p.refreshCredentials; };
 
     secretCredential = name: "${name}-client-secret";
+    appKeyCredential = name: "${name}-app-key";
+    isApp = i: i.kind == "github-app";
     instanceToml = name: i: lib.filterAttrs (_: v: v != null && v != "" && v != false) {
       kind = i.kind;
       client_id = i.clientId;
@@ -238,6 +297,13 @@ let
       command = if i.command == [ ] then null else i.command;
       timeout = i.timeout;
       client_secret_file = if i.clientSecretFile == null then null else "/run/credentials/${L.service}.service/${secretCredential name}";
+      app_id = i.appId;
+      installation_id = i.installationId;
+      key_file = if i.keyFile == null then null else "/run/credentials/${L.service}.service/${appKeyCredential name}";
+      permissions = if i.permissions == { } then null else i.permissions;
+      repositories = if i.repositories == [ ] then null else i.repositories;
+      api_url = if isApp i then i.apiUrl else null;
+      exclusive = i.exclusive;
     };
 
     configFile = (pkgs.formats.toml { }).generate "${L.service}.toml" ({
@@ -312,7 +378,7 @@ let
       antigravity = "https://oauth2.googleapis.com/token";
     };
 
-    egressUrls = lib.concatMap (i: if i.kind == "exec" then [ ] else if pinnedTokenUrl ? ${i.kind} then [ pinnedTokenUrl.${i.kind} ] else lib.filter (u: u != null) [ i.tokenUrl i.deviceUrl i.githubTokenUrl ])
+    egressUrls = lib.concatMap (i: if i.kind == "exec" then [ ] else if isApp i then [ i.apiUrl ] else if pinnedTokenUrl ? ${i.kind} then [ pinnedTokenUrl.${i.kind} ] else lib.filter (u: u != null) [ i.tokenUrl i.deviceUrl i.githubTokenUrl ])
       (lib.attrValues cfg.instances);
     hostOf = u: let m = builtins.match "https://([a-zA-Z0-9.-]+)(/.*)?" u; in if m == null then null else lib.head m;
     egressHosts = lib.unique (lib.filter (h: h != null) (map hostOf egressUrls));
@@ -366,7 +432,15 @@ let
         assertion = !(principals ? loadcredential);
         message = "${L.option}: principal loadcredential is reserved for the LoadCredential socket";
       }
-    ] ++ lib.concatLists (lib.mapAttrsToList (unit: grants: lib.mapAttrsToList (id: c: {
+    ] ++ lib.mapAttrsToList (name: i: {
+      assertion = if isApp i then i.appId != null && i.installationId != null && i.keyFile != null && i.permissions != { } && i.exclusive
+        else i.appId == null && i.installationId == null && i.keyFile == null && i.permissions == { } && i.repositories == [ ];
+      message = if isApp i then "${L.option}: instance ${name} is kind github-app and needs appId, installationId, keyFile, permissions and exclusive = true"
+        else "${L.option}: instance ${name}: appId, installationId, keyFile, permissions and repositories belong to kind github-app";
+    }) cfg.instances ++ lib.concatLists (lib.mapAttrsToList (unit: grants: lib.mapAttrsToList (id: c: {
+      assertion = !(cfg.instances ? ${c}) || !cfg.instances.${c}.exclusive;
+      message = "${L.option}: unitGrants.${unit}.${id} grants ${c}, which is exclusive to the principals that name it, never by LoadCredential";
+    }) grants) cfg.unitGrants) ++ lib.concatLists (lib.mapAttrsToList (unit: grants: lib.mapAttrsToList (id: c: {
       assertion = cfg.instances ? ${c};
       message = "${L.option}: unitGrants.${unit}.${id} grants ${c}, which is not an instance";
     }) grants) cfg.unitGrants) ++ lib.concatLists (lib.mapAttrsToList (pname: p: map (c: {
@@ -440,7 +514,9 @@ let
         StateDirectoryMode = "0700";
         LoadCredential = [ "identity:${cfg.identityFile}" ]
           ++ lib.mapAttrsToList (name: i: "${secretCredential name}:${i.clientSecretFile}")
-            (lib.filterAttrs (_: i: i.clientSecretFile != null) cfg.instances);
+            (lib.filterAttrs (_: i: i.clientSecretFile != null) cfg.instances)
+          ++ lib.mapAttrsToList (name: i: "${appKeyCredential name}:${i.keyFile}")
+            (lib.filterAttrs (_: i: isApp i && i.keyFile != null) cfg.instances);
         Restart = "on-failure";
         RestartSec = 5;
         UMask = "0077";
@@ -506,8 +582,8 @@ in
 
     dropRefresh = mkOption {
       type = types.listOf types.str;
-      default = lib.attrNames config.services.hush.instances;
-      defaultText = lib.literalExpression "lib.attrNames config.services.hush.instances";
+      default = lib.attrNames (lib.filterAttrs (_: i: !i.exclusive) config.services.hush.instances);
+      defaultText = lib.literalExpression "every instance that is not exclusive";
       description = ''
         Instances a dropUsers member may refresh on the drop box, without being able to read them. A refresh of
         any other instance is refused (403 not_granted) unless a live consent grant names the drop principal.

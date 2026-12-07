@@ -8,9 +8,9 @@ let
     mkdir $out
     cd $out
     ${hush} ca keygen root.key > /dev/null
-    ${hush} ca root kelliher < root.key > root.pem
+    ${hush} ca root example < root.key > root.pem
     ${hush} ca keygen inter.key > inter.pub
-    ${hush} ca intermediate kelliher spain --public-key inter.pub < root.key > inter.pem
+    ${hush} ca intermediate example alpha --public-key inter.pub < root.key > inter.pem
     ${hush} ca keygen --jwt jwt.key > /dev/null
   '';
   base = 1895825408; # 0x71000000
@@ -33,20 +33,20 @@ let
     exec ${pkgs.systemd}/bin/systemd-nspawn --quiet --keep-unit --register=$register --machine=$i \
       --private-users=$userns --private-users-ownership=off --directory=/var/lib/sbx/$i --as-pid2 \
       --bind-ro=/nix/store --bind-ro=/run/hush/workload.sock \
-      ${hush} workload jwt --trust-domain kelliher front
+      ${hush} workload jwt --trust-domain example front
   '';
 in
 pkgs.testers.runNixOSTest {
   name = "hush-workload-machines";
 
-  nodes.spain = { ... }: {
+  nodes.alpha = { ... }: {
     imports = [ self.nixosModules.hush-workload ];
     environment.etc."hush-test/inter.key" = { source = "${pki}/inter.key"; mode = "0400"; };
     environment.etc."hush-test/jwt.key" = { source = "${pki}/jwt.key"; mode = "0400"; };
     services.hush-workload = {
       enable = true;
-      trustDomain = "kelliher";
-      node = "spain";
+      trustDomain = "example";
+      node = "alpha";
       rootCert = "${pki}/root.pem";
       intermediateCert = "${pki}/inter.pem";
       intermediateKey = "/etc/hush-test/inter.key";
@@ -67,43 +67,43 @@ pkgs.testers.runNixOSTest {
     import base64, json
 
     def subject(unit):
-        out = spain.succeed(f"journalctl -u {unit} -o cat --no-pager")
+        out = alpha.succeed(f"journalctl -u {unit} -o cat --no-pager")
         tokens = [l for l in out.split() if l.startswith("ey")]
         assert tokens, f"{unit} printed no token:\n{out}"
         claims = tokens[-1].split(".")[1]
         return json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"]
 
-    spain.wait_for_unit("sockets.target")
+    alpha.wait_for_unit("sockets.target")
 
     with subtest("(i) the client in sandbox A's payload gets A's identity, generation stripped"):
-        spain.succeed("systemctl start sbx@spool-a-g1.service")
+        alpha.succeed("systemctl start sbx@spool-a-g1.service")
         sub = subject("sbx@spool-a-g1.service")
-        assert sub == "spiffe://kelliher/node/spain/unit/sbx.service/spool-a", sub
+        assert sub == "spiffe://example/node/alpha/unit/sbx.service/spool-a", sub
 
     with subtest("(ii) a rebuilt A (g2) gets the same identity"):
-        spain.succeed("systemctl start sbx@spool-a-g2.service")
+        alpha.succeed("systemctl start sbx@spool-a-g2.service")
         sub = subject("sbx@spool-a-g2.service")
-        assert sub == "spiffe://kelliher/node/spain/unit/sbx.service/spool-a", sub
+        assert sub == "spiffe://example/node/alpha/unit/sbx.service/spool-a", sub
 
     with subtest("(iii) a machine not in the map is refused"):
-        spain.fail("systemctl start sbx@spool-z-g1.service")
-        out = spain.succeed("journalctl -u hush-workload -o cat --no-pager")
+        alpha.fail("systemctl start sbx@spool-z-g1.service")
+        out = alpha.succeed("journalctl -u hush-workload -o cat --no-pager")
         assert "sandbox spool-z-g1: not in the sandbox map" in out, out
 
     with subtest("(iv) A's name in another range (not k=1) is refused"):
-        spain.fail("systemctl start sbx@spool-a-g3.service")
-        out = spain.succeed("journalctl -u hush-workload -o cat --no-pager")
+        alpha.fail("systemctl start sbx@spool-a-g3.service")
+        out = alpha.succeed("journalctl -u hush-workload -o cat --no-pager")
         assert "sandbox spool-a-g3: user namespace" in out and "is not range k=1" in out, out
 
     with subtest("(v) A unregistered with machined is refused"):
-        spain.fail("systemctl start sbx@spool-a-g4.service")
-        out = spain.succeed("journalctl -u hush-workload -o cat --no-pager")
+        alpha.fail("systemctl start sbx@spool-a-g4.service")
+        out = alpha.succeed("journalctl -u hush-workload -o cat --no-pager")
         assert "sandbox spool-a-g4: not registered with machined" in out, out
 
     with subtest("(vi) a host unit keeps its unit identity under node+machines"):
-        out = spain.succeed("systemd-run --wait --pipe -p DynamicUser=yes ${hush} workload jwt --trust-domain kelliher front")
+        out = alpha.succeed("systemd-run --wait --pipe -p DynamicUser=yes ${hush} workload jwt --trust-domain example front")
         token = [l for l in out.split() if l.startswith("ey")][-1].split(".")[1]
         sub = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))["sub"]
-        assert sub.startswith("spiffe://kelliher/node/spain/unit/run-"), sub
+        assert sub.startswith("spiffe://example/node/alpha/unit/run-"), sub
   '';
 }

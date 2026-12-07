@@ -9,7 +9,7 @@ Add a private instance to the existing credential configuration:
 kind = "chatgpt"
 ```
 
-The Nix module also accepts `services.hush.instances.chatgpt-personal.kind = "chatgpt"`. Authorization, token exchange, public client and callback are fixed to the native Codex OAuth flow. Operator endpoint/client/callback overrides are rejected. The minter's egress fence permits `auth.openai.com:443`, not the inference backend. Rou2 separately pins inference to `https://chatgpt.com/backend-api/codex/responses`.
+The Nix module also accepts `services.hush.instances.chatgpt-personal.kind = "chatgpt"`. Authorization, token exchange, public client and callback are fixed to the native Codex OAuth flow. Operator endpoint/client/callback overrides are rejected. The minter's egress fence permits `auth.openai.com:443`, not the inference backend. The caller pins its inference endpoint separately.
 
 ## Custody and publication
 
@@ -29,7 +29,7 @@ Never copy the temporary subscription proxy's rotating credential chain into thi
 
 ## Human login after review
 
-These commands are instructions for Gluck, not authorization for an agent to log in or change services. Do not run them until the credential delta and rou2 integration are accepted.
+These commands are for the account owner, not authorization for an agent to log in or change services.
 
 Stop the minter service and every socket that could start it, then run login as its state owner. The module's `hush-cred` wrapper passes `--config /etc/hush/config.toml --state-dir /var/lib/hush`:
 
@@ -42,10 +42,10 @@ Stop every `hush-<principal>.socket` too, if the host declares principals.
 
 The command binds `127.0.0.1:1455` before printing the authorization URL. Open that URL in a browser. The registered callback is exactly `http://localhost:1455/auth/callback`. State and the PKCE verifier are generated independently. Codes never go in argv or terminal output. A wrong state exchanges no code; cancellation closes the listener. A busy callback port refuses before login begins.
 
-If login runs on spain and the browser is on gluck, Gluck must first establish a private local forward, with local port 1455 free:
+If the minter's host has no browser, first forward the callback port from the machine that has one, with local port 1455 free there:
 
 ```sh
-ssh -N -L 127.0.0.1:1455:127.0.0.1:1455 spain
+ssh -N -L 127.0.0.1:1455:127.0.0.1:1455 <minter-host>
 ```
 
 Keep that SSH session open until the browser callback completes. The temporary proxy may currently own port 1455; do not stop it or move its credentials without a separately approved cutover. A replacement login requires `--replace`, with the service still stopped. Start the service and socket after successful login:

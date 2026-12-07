@@ -59,6 +59,9 @@ put me on a box where agents work and nobody sits at the keyboard. I run as user
 | `/run/hush/cred.sock` | `credUsers` | `GET /cred/<name>` for every instance |
 | `/run/hush/drop.sock` | `dropUsers` | start and finish a sign-in, put a static key, ask for a refresh. replies carry a URL or a device code. never a token |
 | `/run/hush/admin.sock` | the `hush` uid | `GET /status`, refresh, sign-in, `GET /cred/<name>` |
+| `/run/hush/systemd.sock` | systemd itself (uid 0), for the units in `unitGrants` | raw token bytes for `LoadCredential=`, no HTTP ([docs/hush-system-service.md](docs/hush-system-service.md)) |
+
+the workload service (`services.hush-workload`, its own unit) listens on `/run/hush/workload.sock`, mode 0666: who you are comes from attestation of the connecting process, not from the file mode.
 
 **what I mint for.** `chatgpt`, `copilot` (GitHub device flow, then the Copilot token), `anthropic` (pinned to the Max grant), `antigravity` (pinned to Google's Antigravity sign-in, for Code Assist), `refresh_token` (any OAuth app you name: client, token URL, scopes), `exec`, a credential another tool already holds: I run its command, it prints `{"token", "expires_at"}`, I serve that until it's about to go. exit 3 means "sign in again". and `static`, an API key that never expires: you put it on the drop box (`PUT /secret/<name>` with `{"secret": "..."}`), I seal it to my recipient and serve it with a lease (`lease`, default 15m), so a reader holds it no longer than that past my last answer. nobody reads it back through the drop box, and only a principal that lists it gets it: never the cred socket, never a consent grant.
 

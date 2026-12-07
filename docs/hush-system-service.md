@@ -12,6 +12,12 @@ minter as system user `hush` (uid and gid 476), with its state in
 | `/run/hush/<principal>.sock` | `hush-<principal>.socket` | that principal's `users` | `GET /cred/<name>` for its granted instances |
 | `/run/hush/systemd.sock` | `hush-loadcredential.socket` | systemd itself (peer uid 0), for units in `unitGrants` (default none, and then no socket) | raw bytes, no HTTP: the token for `LoadCredential=<id>:/run/hush/systemd.sock`, or nothing |
 
+An instance with `exclusive = true` (required for kind `github-app`, see
+[github-app-credentials.md](github-app-credentials.md)) is answered only on
+the sockets of principals whose `credentials` name it: the cred socket, the
+drop box, the admin socket, consent grants and `unitGrants` never serve it.
+`GET /cred/<name>` refuses any query but the `narrow` that kind applies.
+
 Each socket is 0600 `hush:hush` plus one `u:<user>:rw` ACL entry per listed
 user, and the server checks the peer's `SO_PEERCRED` uid again. Group
 membership grants nothing: a group gate fails for a process whose user manager

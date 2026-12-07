@@ -83,7 +83,7 @@ services.hush = {
 };
 ```
 
-signing in, status and moving a host off the old `services.hush-cred` name: [docs/hush-system-service.md](docs/hush-system-service.md). per-kind notes: [ChatGPT](docs/chatgpt-credentials.md), [Anthropic](docs/anthropic-credentials.md), [Antigravity](docs/antigravity-credentials.md).
+signing in, status and moving a host off the old `services.hush-cred` name: [docs/hush-system-service.md](docs/hush-system-service.md). per-kind notes: [ChatGPT](docs/chatgpt-credentials.md), [Anthropic](docs/anthropic-credentials.md), [Antigravity](docs/antigravity-credentials.md), [GitHub App](docs/github-app-credentials.md).
 
 ## what I keep quiet about, and what I don't
 

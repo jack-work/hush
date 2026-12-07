@@ -485,6 +485,8 @@ func oauthErrCode(err error) string {
 		return ErrCodeOAuthDrainUncertain
 	case errors.Is(err, oauth.ErrNotFound):
 		return ErrCodeOAuthNotFound
+	case errors.Is(err, oauth.ErrInvalidName):
+		return ErrCodeOAuthBadRequest
 	case errors.Is(err, oauth.ErrRefreshPermanent):
 		return ErrCodeOAuthRefreshPermanent
 	case errors.Is(err, oauth.ErrRefreshTransient):

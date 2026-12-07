@@ -12,6 +12,9 @@ func (m *Manager) BeginLogin(name string) error {
 		return err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return err
+	}
 	m.loginMu.Lock()
 	defer m.loginMu.Unlock()
 	if m.logins[name] {
@@ -43,6 +46,9 @@ func (m *Manager) CompleteLogin(ctx context.Context, cfg Config, code, state, ve
 		return err
 	}
 	defer m.work.Done()
+	if err := checkName(cfg.Name); err != nil {
+		return err
+	}
 	m.loginMu.Lock()
 	reserved := m.logins[cfg.Name]
 	m.loginMu.Unlock()

@@ -38,6 +38,9 @@ func (m *Manager) TryRefresh(name string) (string, error) {
 		return "", err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return "", err
+	}
 	st := m.lookup(name)
 	if st == nil {
 		return "", ErrNotFound

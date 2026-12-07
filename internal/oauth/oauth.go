@@ -278,7 +278,7 @@ func (m *Manager) Start() error {
 			continue
 		}
 		name := stripTOMLExt(e.Name())
-		if name == "" {
+		if checkName(name) != nil {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
@@ -311,8 +311,8 @@ func (m *Manager) Register(cfg Config, tok Tokens) error {
 		return err
 	}
 	defer m.work.Done()
-	if cfg.Name == "" {
-		return errors.New("oauth: config name is required")
+	if err := checkName(cfg.Name); err != nil {
+		return err
 	}
 	g, err := grantFor(cfg)
 	if err != nil {
@@ -366,6 +366,9 @@ func (m *Manager) GetFull(name string) (string, map[string]string, error) {
 		return "", nil, err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return "", nil, err
+	}
 	st := m.lookup(name)
 	if st == nil {
 		return "", nil, ErrNotFound
@@ -416,6 +419,9 @@ func (m *Manager) Refresh(name string) (string, error) {
 		return "", err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return "", err
+	}
 	st := m.lookup(name)
 	if st == nil {
 		return "", ErrNotFound
@@ -429,6 +435,9 @@ func (m *Manager) Delete(name string) error {
 		return err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	st, ok := m.configs[name]
 	if ok {

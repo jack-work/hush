@@ -19,6 +19,9 @@ func (m *Manager) Lease(name string) (Lease, error) {
 		return Lease{}, err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return Lease{}, err
+	}
 	st := m.lookup(name)
 	if st == nil {
 		return Lease{}, ErrNotFound
@@ -42,6 +45,9 @@ func (m *Manager) Adopt(name string) error {
 		return err
 	}
 	defer m.work.Done()
+	if err := checkName(name); err != nil {
+		return err
+	}
 	m.loginMu.Lock()
 	defer m.loginMu.Unlock()
 	if m.logins[name] {

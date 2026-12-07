@@ -62,11 +62,11 @@ func TestAntigravityGrantRefusesAnythingButThePinnedSignIn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := antigravityConfig()
 			change(&cfg)
-			if (antigravityGrant{}).Validate(cfg, antigravitySeed()) == nil {
+			if grants[GrantAntigravity].Validate(cfg, antigravitySeed()) == nil {
 				t.Fatal("unpinned registration accepted")
 			}
 			doer := &unreachableDoer{}
-			if _, err := (antigravityGrant{}).Mint(context.Background(), doer, cfg, "1//refresh-seed"); err == nil || doer.calls != 0 {
+			if _, err := grants[GrantAntigravity].Mint(context.Background(), doer, cfg, "1//refresh-seed"); err == nil || doer.calls != 0 {
 				t.Fatalf("unpinned mint reached the network: calls %d err %v", doer.calls, err)
 			}
 		})
@@ -78,11 +78,11 @@ func TestAntigravityGrantRefusesAnythingButThePinnedSignIn(t *testing.T) {
 		"header split":  {AccessToken: "a\r\nX: y", RefreshToken: "r", ExpiresIn: 60},
 		"huge lifetime": {AccessToken: "a", RefreshToken: "r", ExpiresIn: 1 << 30},
 	} {
-		if (antigravityGrant{}).Validate(antigravityConfig(), tok) == nil {
+		if grants[GrantAntigravity].Validate(antigravityConfig(), tok) == nil {
 			t.Fatalf("%s: unsafe token pair accepted", name)
 		}
 	}
-	if (antigravityGrant{}).Validate(antigravityConfig(), antigravitySeed()) != nil {
+	if grants[GrantAntigravity].Validate(antigravityConfig(), antigravitySeed()) != nil {
 		t.Fatal("pinned registration refused")
 	}
 }
@@ -142,11 +142,11 @@ func TestAntigravityRefreshIsAPublicClientFormAndRunsOncePerBurst(t *testing.T) 
 }
 
 func TestAntigravityRefreshTakesARotatedRefreshToken(t *testing.T) {
-	tok, err := (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","refresh_token":"1//rotated","expires_in":3599}`}.client(), antigravityConfig(), "1//refresh-seed")
+	tok, err := grants[GrantAntigravity].Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","refresh_token":"1//rotated","expires_in":3599}`}.client(), antigravityConfig(), "1//refresh-seed")
 	if err != nil || tok.RefreshToken != "1//rotated" || tok.AccessToken != "ya29.new" || tok.ExpiresIn != 3599 {
 		t.Fatalf("got %+v %v", tok, err)
 	}
-	tok, err = (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","expires_in":3599}`}.client(), antigravityConfig(), "1//refresh-seed")
+	tok, err = grants[GrantAntigravity].Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"ya29.new","expires_in":3599}`}.client(), antigravityConfig(), "1//refresh-seed")
 	if err != nil || tok.RefreshToken != "1//refresh-seed" {
 		t.Fatalf("omitted refresh token not kept: %+v %v", tok, err)
 	}
@@ -163,7 +163,7 @@ func TestAntigravityCodeExchangeIsTheFormGoogleDocumentsAndNeedsARefreshToken(t 
 		}
 		fmt.Fprint(w, `{"access_token":"ya29.first","refresh_token":"1//first","expires_in":3599,"id_token":"ID_TOKEN_CANARY"}`)
 	})
-	tok, err := AntigravityEndpoint(AntigravityRedirectURI, "").ExchangeCode(context.Background(), client, "the-code", "", "the-verifier")
+	tok, err := pinned(GrantAntigravity).Endpoint(0, "").ExchangeCode(context.Background(), client, "the-code", "", "the-verifier")
 	if err != nil || tok.AccessToken != "ya29.first" || tok.RefreshToken != "1//first" {
 		t.Fatalf("got %+v %v", tok, err)
 	}
@@ -171,7 +171,7 @@ func TestAntigravityCodeExchangeIsTheFormGoogleDocumentsAndNeedsARefreshToken(t 
 	if form.Encode() != want.Encode() {
 		t.Fatalf("exchange form %v", form)
 	}
-	if _, err := AntigravityEndpoint(AntigravityRedirectURI, "").ExchangeCode(context.Background(), client, "no-refresh", "", "v"); err == nil || !errors.Is(err, ErrRefreshPermanent) {
+	if _, err := pinned(GrantAntigravity).Endpoint(0, "").ExchangeCode(context.Background(), client, "no-refresh", "", "v"); err == nil || !errors.Is(err, ErrRefreshPermanent) {
 		t.Fatalf("an exchange without a refresh token was accepted: %v", err)
 	}
 }
@@ -197,7 +197,7 @@ func TestAntigravityTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) 
 		{200, `TOKEN_CANARY`, false, false},
 		{200, `{"access_token":"TOKEN_CANARY","expires_in":0}`, false, false},
 	} {
-		_, err := (antigravityGrant{}).Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), antigravityConfig(), "1//refresh-seed")
+		_, err := grants[GrantAntigravity].Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), antigravityConfig(), "1//refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("%d: unsafe or missing error %v", tc.status, err)
 		}
@@ -218,7 +218,7 @@ func TestAntigravityTokenRedirectDoesNotSpendRefreshAgain(t *testing.T) {
 		w.Header().Set("Location", foreign.URL+"/TOKEN_CANARY")
 		w.WriteHeader(307)
 	})
-	_, err := (antigravityGrant{}).Mint(context.Background(), client, antigravityConfig(), "REFRESH_CANARY")
+	_, err := grants[GrantAntigravity].Mint(context.Background(), client, antigravityConfig(), "REFRESH_CANARY")
 	if err == nil || followed.Load() != 0 || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "REFRESH_CANARY") {
 		t.Fatalf("redirect not contained: followed %d err %v", followed.Load(), err)
 	}
@@ -265,13 +265,13 @@ func TestTokenRequestsRefuseADoerWhoseRedirectsTheyCannotRefuse(t *testing.T) {
 			return GenericEndpoint(testCfg.TokenURL, testCfg.ClientID, "https://token.invalid/cb").ExchangeCode(context.Background(), d, "code-seed", "state-seed", "verifier-seed")
 		},
 		"antigravity": func(d httpDoer) (Tokens, error) {
-			return (antigravityGrant{}).Mint(context.Background(), d, antigravityConfig(), "1//refresh-seed")
+			return grants[GrantAntigravity].Mint(context.Background(), d, antigravityConfig(), "1//refresh-seed")
 		},
 		"anthropic": func(d httpDoer) (Tokens, error) {
-			return (anthropicGrant{}).Mint(context.Background(), d, anthropicConfig(), "refresh-seed")
+			return grants[GrantAnthropic].Mint(context.Background(), d, anthropicConfig(), "refresh-seed")
 		},
 		"chatgpt": func(d httpDoer) (Tokens, error) {
-			return chatGPTGrant{}.Mint(context.Background(), d, chatGPTConfig(), "refresh-seed")
+			return grants[GrantChatGPT].Mint(context.Background(), d, chatGPTConfig(), "refresh-seed")
 		},
 	} {
 		doer := &unreachableDoer{}

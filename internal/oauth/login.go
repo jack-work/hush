@@ -38,28 +38,7 @@ func (m *Manager) CancelLogin(name string) {
 	m.loginMu.Unlock()
 }
 
-func (m *Manager) CompleteChatGPTLogin(ctx context.Context, cfg Config, code, verifier string) error {
-	pinned := cfg.Grant == GrantChatGPT && cfg.TokenURL == ChatGPTTokenURL && cfg.ClientID == ChatGPTClientID && cfg.AuthorizeURL == ChatGPTAuthorizeURL && cfg.RedirectURI == ChatGPTRedirectURI
-	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		return ChatGPTEndpoint().ExchangeCode(ctx, client, code, "", verifier)
-	})
-}
-
-func (m *Manager) CompleteAnthropicLogin(ctx context.Context, cfg Config, code, state, verifier string) error {
-	pinned := cfg.Grant == GrantAnthropic && AnthropicPinned(cfg)
-	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		return AnthropicEndpoint().ExchangeCode(ctx, client, code, state, verifier)
-	})
-}
-
-func (m *Manager) CompleteAntigravityLogin(ctx context.Context, cfg Config, code, verifier, redirectURI string) error {
-	pinned := cfg.Grant == GrantAntigravity && AntigravityPinned(cfg)
-	return m.completeLogin(ctx, cfg, pinned, func(ctx context.Context, client httpDoer) (Tokens, error) {
-		return AntigravityEndpoint(redirectURI, m.withClientSecretFile(cfg).ClientSecretFile).ExchangeCode(ctx, client, code, "", verifier)
-	})
-}
-
-func (m *Manager) completeLogin(ctx context.Context, cfg Config, pinned bool, exchange func(context.Context, httpDoer) (Tokens, error)) error {
+func (m *Manager) CompleteLogin(ctx context.Context, cfg Config, code, state, verifier string, port int) error {
 	if err := m.begin(); err != nil {
 		return err
 	}
@@ -67,7 +46,8 @@ func (m *Manager) completeLogin(ctx context.Context, cfg Config, pinned bool, ex
 	m.loginMu.Lock()
 	reserved := m.logins[cfg.Name]
 	m.loginMu.Unlock()
-	if !reserved || !pinned {
+	p, pinned := PinnedProvider(cfg.Grant)
+	if !reserved || !pinned || !p.Pinned(cfg) {
 		return ErrOperationBusy
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -84,7 +64,7 @@ func (m *Manager) completeLogin(ctx context.Context, cfg Config, pinned bool, ex
 		}
 		return err
 	}
-	tok, err := exchange(ctx, client)
+	tok, err := p.Endpoint(port, m.withClientSecretFile(cfg).ClientSecretFile).ExchangeCode(ctx, client, code, state, verifier)
 	if err != nil {
 		if m.closing() {
 			m.uncertain()
@@ -92,11 +72,7 @@ func (m *Manager) completeLogin(ctx context.Context, cfg Config, pinned bool, ex
 		}
 		return err
 	}
-	grant, err := grantFor(cfg)
-	if err != nil {
-		return err
-	}
-	if err = grant.Validate(cfg, tok); err != nil {
+	if err = (pinnedGrant{p}).Validate(cfg, tok); err != nil {
 		return err
 	}
 	m.loginMu.Lock()
@@ -104,11 +80,11 @@ func (m *Manager) completeLogin(ctx context.Context, cfg Config, pinned bool, ex
 	if !m.logins[cfg.Name] {
 		return ErrOperationBusy
 	}
-	state := newTokenState(tok, "", m.now())
-	if err = m.saveFile(cfg, state); err != nil {
+	saved := newTokenState(tok, "", m.now())
+	if err = m.saveFile(cfg, saved); err != nil {
 		m.uncertain()
 		return ErrDrainUncertain
 	}
-	m.installState(cfg, state)
+	m.installState(cfg, saved)
 	return nil
 }

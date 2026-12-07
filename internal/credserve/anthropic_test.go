@@ -70,7 +70,7 @@ func TestAnthropicConfigPinsEveryEndpoint(t *testing.T) {
 	if in.TokenURL != oauth.AnthropicTokenURL || in.AuthorizeURL != oauth.AnthropicAuthorizeURL || in.ClientID != oauth.AnthropicClientID || in.RedirectURI != oauth.AnthropicRedirectURI || in.Scopes != oauth.AnthropicScopes {
 		t.Fatal("defaults are not the pinned values")
 	}
-	if got := in.OAuthConfig(maxName); got.Grant != oauth.GrantAnthropic || !oauth.AnthropicPinned(got) {
+	if got := in.OAuthConfig(maxName); got.Grant != oauth.GrantAnthropic || !pinnedProvider(oauth.GrantAnthropic).Pinned(got) {
 		t.Fatalf("oauth config %+v", got)
 	}
 	if hosts := cfg.EgressHosts(); len(hosts) != 1 || hosts[0] != "console.anthropic.com:443" {

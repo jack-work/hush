@@ -28,7 +28,7 @@ func TestAnthropicLoginExchangesOnePinnedJSONRequestAndStoresTheRotatedPair(t *t
 	if err := m.BeginLogin(cfg.Name); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.CompleteAnthropicLogin(context.Background(), cfg, "the-code", "the-state", "the-verifier"); err != nil {
+	if err := m.CompleteLogin(context.Background(), cfg, "the-code", "the-state", "the-verifier", 0); err != nil {
 		t.Fatal(err)
 	}
 	if contentType != "application/json" || got["grant_type"] != "authorization_code" || got["code"] != "the-code" || got["state"] != "the-state" || got["code_verifier"] != "the-verifier" || got["client_id"] != AnthropicClientID || got["redirect_uri"] != AnthropicRedirectURI {
@@ -72,7 +72,7 @@ func TestAnthropicLoginNeedsAReservationAndThePinnedConfig(t *testing.T) {
 			m.httpClient = clientOver(doer)
 			cfg := anthropicConfig()
 			prepare(m, &cfg)
-			if err := m.CompleteAnthropicLogin(context.Background(), cfg, "c", "s", "v"); err != ErrOperationBusy || doer.calls != 0 {
+			if err := m.CompleteLogin(context.Background(), cfg, "c", "s", "v", 0); err != ErrOperationBusy || doer.calls != 0 {
 				t.Fatalf("code spent without a pinned reservation: calls %d err %v", doer.calls, err)
 			}
 		})
@@ -91,7 +91,7 @@ func TestAnthropicFailedLoginLeavesTheOldChainAlone(t *testing.T) {
 	if err := m.BeginLogin(cfg.Name); err != nil {
 		t.Fatal(err)
 	}
-	err := m.CompleteAnthropicLogin(context.Background(), cfg, "CODE_CANARY", "s", "v")
+	err := m.CompleteLogin(context.Background(), cfg, "CODE_CANARY", "s", "v", 0)
 	if err == nil || strings.Contains(err.Error(), "CODE_CANARY") {
 		t.Fatalf("failed exchange: %v", err)
 	}

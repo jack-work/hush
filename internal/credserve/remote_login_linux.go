@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -16,11 +15,12 @@ import (
 )
 
 type remoteLogin struct {
-	handle, verifier, state, redirect string
-	expires                           time.Time
-	completing                        bool
-	timer                             *time.Timer
-	device                            *oauth.DeviceAuth
+	handle, verifier, state string
+	port                    int
+	expires                 time.Time
+	completing              bool
+	timer                   *time.Timer
+	device                  *oauth.DeviceAuth
 }
 
 func controlBody(r *http.Request, target any, empty bool) bool {
@@ -50,7 +50,8 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 	prefix := "/login-" + action + "/"
 	name := strings.TrimPrefix(r.URL.Path, prefix)
 	in, ok := s.cfg.Instances[name]
-	if !ok || name == "" || strings.Contains(name, "/") || (in.Kind != KindChatGPT && in.Kind != KindAnthropic && in.Kind != KindAntigravity && in.Kind != KindCopilot) {
+	p, pinned := oauth.PinnedProvider(in.Kind)
+	if !ok || name == "" || strings.Contains(name, "/") || (!pinned && in.Kind != KindCopilot) {
 		writeError(w, 404, "unknown_credential", "no such credential")
 		return true
 	}
@@ -69,7 +70,7 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 			writeError(w, 400, "invalid_request", "invalid request")
 			return true
 		}
-		port, code, reason := loginRedirectPort(body, in.Kind)
+		port, code, reason := loginRedirectPort(body, p.PortableRedirect)
 		if code != "" {
 			writeError(w, 400, code, reason)
 			return true
@@ -77,7 +78,7 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 		if in.Kind == KindCopilot {
 			s.startDeviceLogin(w, r, name, in)
 		} else {
-			s.startLogin(w, name, in, port)
+			s.startLogin(w, name, p, port)
 		}
 	} else {
 		var body struct {
@@ -96,12 +97,12 @@ func (s *Server) loginRoute(w http.ResponseWriter, r *http.Request) bool {
 			writeError(w, 400, "invalid_request", "invalid request")
 			return true
 		}
-		s.completeLogin(w, r, name, in, body.Handle, body.Code)
+		s.completeLogin(w, r, name, in, p, body.Handle, body.Code)
 	}
 	return true
 }
 
-func loginRedirectPort(body map[string]json.RawMessage, kind string) (int, string, string) {
+func loginRedirectPort(body map[string]json.RawMessage, portable bool) (int, string, string) {
 	raw, given := body["redirect_port"]
 	if len(body) > 1 || len(body) == 1 && !given {
 		return 0, "redirect_fixed", "only redirect_port may be given: the redirect's host and path are fixed"
@@ -109,7 +110,7 @@ func loginRedirectPort(body map[string]json.RawMessage, kind string) (int, strin
 	if !given {
 		return 0, "", ""
 	}
-	if kind != KindAntigravity {
+	if !portable {
 		return 0, "redirect_unsupported", "this credential's provider pins its redirect"
 	}
 	var port int
@@ -119,7 +120,7 @@ func loginRedirectPort(body map[string]json.RawMessage, kind string) (int, strin
 	return port, "", ""
 }
 
-func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance, port int) {
+func (s *Server) startLogin(w http.ResponseWriter, name string, p oauth.Provider, port int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pending[name] != nil {
@@ -161,7 +162,7 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance, por
 		writeError(w, 503, "login_failed", "login failed")
 		return
 	}
-	pending := &remoteLogin{handle: handle, verifier: pkce.Verifier, state: state, redirect: oauth.AntigravityRedirect(port), expires: s.Now().Add(5 * time.Minute)}
+	pending := &remoteLogin{handle: handle, verifier: pkce.Verifier, state: state, port: port, expires: s.Now().Add(5 * time.Minute)}
 	if s.pending == nil {
 		s.pending = map[string]*remoteLogin{}
 	}
@@ -174,19 +175,11 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, in Instance, por
 			s.mgr.CancelLogin(name)
 		}
 	})
-	authorize := anthropicAuthorizeURL(pkce, state)
-	switch in.Kind {
-	case KindChatGPT:
-		q := url.Values{"client_id": {oauth.ChatGPTClientID}, "redirect_uri": {oauth.ChatGPTRedirectURI}, "response_type": {"code"}, "scope": {oauth.ChatGPTScopes}, "code_challenge": {pkce.Challenge}, "code_challenge_method": {"S256"}, "state": {state}, "id_token_add_organizations": {"true"}, "codex_cli_simplified_flow": {"true"}, "originator": {"codex_cli_rs"}, "prompt": {"login"}}
-		authorize = oauth.ChatGPTAuthorizeURL + "?" + q.Encode()
-	case KindAntigravity:
-		authorize = antigravityAuthorizeURL(pkce, state, pending.redirect)
-	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"status": "started", "authorize_url": authorize, "handle": handle})
+	json.NewEncoder(w).Encode(map[string]any{"status": "started", "authorize_url": p.Authorize(pkce, state, port), "handle": handle})
 }
 
-func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name string, in Instance, handle, code string) {
+func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name string, in Instance, p oauth.Provider, handle, returned string) {
 	s.mu.Lock()
 	pending := s.pending[name]
 	if pending == nil || pending.completing || !s.Now().Before(pending.expires) || subtle.ConstantTimeCompare([]byte(handle), []byte(pending.handle)) != 1 {
@@ -194,23 +187,11 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 		writeError(w, 400, "invalid_session", "login session invalid")
 		return
 	}
-	state := ""
-	switch in.Kind {
-	case KindAnthropic:
-		var err error
-		if code, err = oauth.PastedCode(code, pending.state); err != nil {
-			s.mu.Unlock()
-			writeError(w, 400, "invalid_login", "login refused")
-			return
-		}
-		state = pending.state
-	case KindAntigravity:
-		var ok bool
-		if code, ok = antigravityCallbackCode(code, pending.state, pending.redirect); !ok {
-			s.mu.Unlock()
-			writeError(w, 400, "invalid_login", "login refused")
-			return
-		}
+	code, err := p.CallbackCode(returned, pending.state, pending.port)
+	if err != nil {
+		s.mu.Unlock()
+		writeError(w, 400, "invalid_login", "login refused")
+		return
 	}
 	pending.completing = true
 	pending.timer.Stop()
@@ -224,16 +205,7 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name stri
 	}()
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	var err error
-	switch in.Kind {
-	case KindAnthropic:
-		err = s.mgr.CompleteAnthropicLogin(ctx, in.OAuthConfig(name), code, state, pending.verifier)
-	case KindAntigravity:
-		err = s.mgr.CompleteAntigravityLogin(ctx, in.OAuthConfig(name), code, pending.verifier, pending.redirect)
-	default:
-		err = s.mgr.CompleteChatGPTLogin(ctx, in.OAuthConfig(name), code, pending.verifier)
-	}
-	if err != nil {
+	if err := s.mgr.CompleteLogin(ctx, in.OAuthConfig(name), code, pending.state, pending.verifier, pending.port); err != nil {
 		if errors.Is(err, oauth.ErrClientSecretRequired) {
 			s.logger.Printf("cred: login %s refused: the Google OAuth client asks for its client secret", name)
 		}

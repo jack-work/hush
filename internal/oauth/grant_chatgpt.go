@@ -1,7 +1,6 @@
 package oauth
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,41 +9,9 @@ import (
 	"time"
 )
 
-const GrantChatGPT = "chatgpt"
-const ChatGPTTokenURL = "https://auth.openai.com/oauth/token"
-const ChatGPTAuthorizeURL = "https://auth.openai.com/oauth/authorize"
-const ChatGPTClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
-const ChatGPTRedirectURI = "http://localhost:1455/auth/callback"
-const ChatGPTScopes = "openid profile email offline_access"
-
 var accountIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 func ValidAccountID(s string) bool { return accountIDPattern.MatchString(s) }
-
-type chatGPTGrant struct{}
-
-func init()                                { registerGrant(chatGPTGrant{}) }
-func (chatGPTGrant) Name() string          { return GrantChatGPT }
-func (chatGPTGrant) MintsOnRegister() bool { return false }
-func (chatGPTGrant) Validate(cfg Config, tok Tokens) error {
-	if cfg.TokenURL != ChatGPTTokenURL || cfg.ClientID != ChatGPTClientID || cfg.AuthorizeURL != ChatGPTAuthorizeURL || cfg.RedirectURI != ChatGPTRedirectURI {
-		return fmt.Errorf("chatgpt: OAuth endpoints and client must be pinned")
-	}
-	if tok.AccessToken == "" || tok.RefreshToken == "" || !ValidAccountID(tok.Metadata["account_id"]) || tok.ExpiresIn <= 0 {
-		return fmt.Errorf("chatgpt: complete token and account tuple required")
-	}
-	claims, err := chatGPTClaims(tok.AccessToken)
-	if err != nil || claims.AccountID != tok.Metadata["account_id"] {
-		return fmt.Errorf("chatgpt: token account metadata mismatch")
-	}
-	return nil
-}
-func (chatGPTGrant) Mint(ctx context.Context, doer httpDoer, cfg Config, durable string) (Tokens, error) {
-	if cfg.TokenURL != ChatGPTTokenURL || cfg.ClientID != ChatGPTClientID || durable == "" {
-		return Tokens{}, fmt.Errorf("%w: invalid ChatGPT credential configuration", ErrRefreshPermanent)
-	}
-	return ChatGPTEndpoint().refresh(ctx, doer, durable)
-}
 
 type chatGPTIdentity struct {
 	AccountID string
@@ -72,6 +39,11 @@ func chatGPTClaims(token string) (chatGPTIdentity, error) {
 		return chatGPTIdentity{}, fmt.Errorf("chatgpt: missing access token account or expiry")
 	}
 	return chatGPTIdentity{AccountID: doc.Auth.AccountID, ExpiresAt: doc.Exp}, nil
+}
+
+func chatGPTAccount(access string) (string, error) {
+	claims, err := chatGPTClaims(access)
+	return claims.AccountID, err
 }
 
 func identifyChatGPT(access, id string, tok *Tokens) error {

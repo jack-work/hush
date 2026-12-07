@@ -48,14 +48,12 @@ func (l *Login) Run(ctx context.Context) (result error) {
 	switch in.Kind {
 	case KindRefreshToken:
 		tok, err = l.pasteLogin(ctx, in)
-	case KindAnthropic:
-		tok, err = l.anthropicLogin(ctx, in)
-	case KindAntigravity:
-		tok, err = l.antigravityLogin(ctx, in)
 	case KindCopilot:
 		tok, err = l.copilot(ctx, in)
-	case KindChatGPT:
-		tok, err = l.chatGPT(ctx, in)
+	default:
+		if p, ok := oauth.PinnedProvider(in.Kind); ok {
+			tok, err = l.pinnedLogin(ctx, in, p)
+		}
 	}
 	if err != nil {
 		return err
@@ -129,7 +127,12 @@ func (l *Login) pasteLogin(ctx context.Context, in Instance) (oauth.Tokens, erro
 	return oauth.GenericEndpoint(in.TokenURL, in.ClientID, in.RedirectURI).ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
 }
 
-func (l *Login) anthropicLogin(ctx context.Context, in Instance) (oauth.Tokens, error) {
+var pastePrompts = map[oauth.Callback]struct{ intro, prompt string }{
+	oauth.CallbackPasteCode:    {"Open this URL, sign in, and paste the code it shows:", "code#state: "},
+	oauth.CallbackPasteAddress: {"Open this URL and sign in. The browser ends on a page that does not load; paste that page's address:", "address: "},
+}
+
+func (l *Login) pinnedLogin(ctx context.Context, in Instance, p oauth.Provider) (oauth.Tokens, error) {
 	if err := in.validate(l.Name); err != nil {
 		return oauth.Tokens{}, err
 	}
@@ -141,20 +144,29 @@ func (l *Login) anthropicLogin(ctx context.Context, in Instance) (oauth.Tokens, 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	fmt.Fprintf(l.Out, "Open this URL, sign in, and paste the code it shows:\n\n  %s\n\n", anthropicAuthorizeURL(pkce, state))
-	raw, err := l.ReadCode("code#state: ")
+	var code string
+	if p.Callback == oauth.CallbackLoopback {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		code, err = l.loopback(ctx, p, pkce, state)
+	} else {
+		code, err = l.pasted(p, pkce, state)
+	}
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	code, err := oauth.PastedCode(raw, state)
-	if err != nil {
-		return oauth.Tokens{}, err
-	}
-	return oauth.AnthropicEndpoint().ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
+	return p.Endpoint(0, in.ClientSecretFile).ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
 }
 
-func anthropicAuthorizeURL(pkce oauth.PKCE, state string) string {
-	return oauth.PasteAuthorizeURL(oauth.AnthropicAuthorizeURL, oauth.AnthropicClientID, oauth.AnthropicRedirectURI, oauth.AnthropicScopes, pkce, state)
+func (l *Login) pasted(p oauth.Provider, pkce oauth.PKCE, state string) (string, error) {
+	text := pastePrompts[p.Callback]
+	fmt.Fprintf(l.Out, "%s\n\n  %s\n\n", text.intro, p.Authorize(pkce, state, 0))
+	raw, err := l.ReadCode(text.prompt)
+	if err != nil {
+		return "", err
+	}
+	return p.CallbackCode(raw, state, 0)
 }
 
 func (l *Login) copilot(ctx context.Context, in Instance) (oauth.Tokens, error) {

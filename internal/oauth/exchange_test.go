@@ -39,9 +39,9 @@ func hostileEndpoints() []hostileEndpoint {
 	}
 	return []hostileEndpoint{
 		{"generic", GenericEndpoint("https://issuer.invalid/token", "client-fixture", "https://issuer.invalid/cb"), plain},
-		{"anthropic", AnthropicEndpoint(), plain},
-		{"antigravity", AntigravityEndpoint(AntigravityRedirectURI, ""), plain},
-		{"chatgpt", ChatGPTEndpoint(), func() map[string]any {
+		{"anthropic", pinned(GrantAnthropic).Endpoint(0, ""), plain},
+		{"antigravity", pinned(GrantAntigravity).Endpoint(0, ""), plain},
+		{"chatgpt", pinned(GrantChatGPT).Endpoint(0, ""), func() map[string]any {
 			return map[string]any{"access_token": fixtureJWT(hostileAccount, time.Now().Add(time.Hour)), "id_token": fixtureJWT(hostileAccount, time.Now().Add(time.Hour)), "refresh_token": "rt-fixture-2b8e41", "token_type": "Bearer", "expires_in": 3600}
 		}},
 	}
@@ -223,9 +223,9 @@ func TestEachEndpointSpeaksItsProvidersCodeRequest(t *testing.T) {
 		wantState   bool
 	}{
 		{GenericEndpoint("https://issuer.invalid/token", "client-fixture", "https://issuer.invalid/cb"), "application/json", true},
-		{AnthropicEndpoint(), "application/json", true},
-		{ChatGPTEndpoint(), "application/x-www-form-urlencoded", false},
-		{AntigravityEndpoint(AntigravityRedirectURI, ""), "application/x-www-form-urlencoded", false},
+		{pinned(GrantAnthropic).Endpoint(0, ""), "application/json", true},
+		{pinned(GrantChatGPT).Endpoint(0, ""), "application/x-www-form-urlencoded", false},
+		{pinned(GrantAntigravity).Endpoint(0, ""), "application/x-www-form-urlencoded", false},
 	} {
 		var seen *http.Request
 		var body []byte

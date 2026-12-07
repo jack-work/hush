@@ -116,7 +116,7 @@ func TestChatGPTRefreshRotationTupleAndRestart(t *testing.T) {
 
 func TestChatGPTTokenFailuresNeverEchoSecrets(t *testing.T) {
 	for _, body := range []string{`{"error":"TOKEN_CANARY","error_description":"refresh-seed callback_code id_token access_token"}`, `{"access_token":"TOKEN_CANARY","refresh_token":"refresh-seed"}`, `<html>TOKEN_CANARY</html>`} {
-		_, err := chatGPTGrant{}.Mint(context.Background(), fakeDoer{status: 400, body: body}.client(), chatGPTConfig(), "refresh-seed")
+		_, err := grants[GrantChatGPT].Mint(context.Background(), fakeDoer{status: 400, body: body}.client(), chatGPTConfig(), "refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("unsafe token error %v", err)
 		}
@@ -136,7 +136,7 @@ func TestChatGPTRefusalsAreClassifiedByStatusAndCode(t *testing.T) {
 		{400, `{"error":"temporarily_unavailable"}`, false},
 		{400, `{"error":"slow_down"}`, false},
 	} {
-		_, err := chatGPTGrant{}.Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), chatGPTConfig(), "refresh-seed")
+		_, err := grants[GrantChatGPT].Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), chatGPTConfig(), "refresh-seed")
 		if err == nil || errors.Is(err, ErrRefreshPermanent) != tc.permanent || errors.Is(err, ErrRefreshTransient) == tc.permanent {
 			t.Fatalf("%d %q: err %v, permanent want %v", tc.status, tc.body, err, tc.permanent)
 		}
@@ -187,12 +187,12 @@ func TestChatGPTRegistrationRejectsUnsafeConfiguration(t *testing.T) {
 	seed := chatGPTSeed()
 	cfg := chatGPTConfig()
 	cfg.TokenURL = "https://other.invalid/token"
-	if (chatGPTGrant{}).Validate(cfg, seed) == nil {
+	if grants[GrantChatGPT].Validate(cfg, seed) == nil {
 		t.Fatal("unpinned endpoint")
 	}
 	cfg = chatGPTConfig()
 	seed.Metadata["account_id"] = "wrong"
-	if (chatGPTGrant{}).Validate(cfg, seed) == nil {
+	if grants[GrantChatGPT].Validate(cfg, seed) == nil {
 		t.Fatal("mismatched metadata")
 	}
 	for _, id := range []string{"", "contains space", "account\r\nheader", strings.Repeat("a", 129), "ü"} {
@@ -291,7 +291,7 @@ func TestChatGPTTokenRedirectDoesNotSpendRefreshAgain(t *testing.T) {
 		clone.URL = &u
 		return transport.RoundTrip(clone)
 	})
-	_, err := chatGPTGrant{}.Mint(context.Background(), client, chatGPTConfig(), "REFRESH_CANARY")
+	_, err := grants[GrantChatGPT].Mint(context.Background(), client, chatGPTConfig(), "REFRESH_CANARY")
 	if err == nil || redirected.Load() != 0 || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "REFRESH_CANARY") {
 		t.Fatalf("redirect not contained: count%d err%v", redirected.Load(), err)
 	}

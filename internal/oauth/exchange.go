@@ -30,20 +30,20 @@ type TokenEndpoint struct {
 	identify       func(access, id string, tok *Tokens) error
 }
 
-func AnthropicEndpoint() TokenEndpoint {
-	return TokenEndpoint{name: "Anthropic", url: AnthropicTokenURL, clientID: AnthropicClientID, redirectURI: AnthropicRedirectURI, jsonCode: true, expiryRequired: true, maxLifetime: maxAnthropicLifetime}
-}
-
-func AntigravityEndpoint(redirectURI, clientSecretFile string) TokenEndpoint {
-	return TokenEndpoint{name: "Google", url: AntigravityTokenURL, clientID: AntigravityClientID, redirectURI: redirectURI, secretFile: clientSecretFile, expiryRequired: true, maxLifetime: maxAntigravityLifetime, refused: googleRefusal}
-}
-
-func ChatGPTEndpoint() TokenEndpoint {
-	return TokenEndpoint{name: "ChatGPT", url: ChatGPTTokenURL, clientID: ChatGPTClientID, redirectURI: ChatGPTRedirectURI, maxLifetime: maxGenericLifetime, identify: identifyChatGPT}
-}
-
 func GenericEndpoint(tokenURL, clientID, redirectURI string) TokenEndpoint {
 	return TokenEndpoint{url: tokenURL, clientID: clientID, redirectURI: redirectURI, jsonCode: true, maxLifetime: maxGenericLifetime, generic: true}
+}
+
+func validTokenText(s string) bool {
+	if len(s) == 0 || len(s) > 16384 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if c <= 32 || c >= 127 {
+			return false
+		}
+	}
+	return true
 }
 
 func (e TokenEndpoint) ExchangeCode(ctx context.Context, doer httpDoer, code, state, verifier string) (Tokens, error) {

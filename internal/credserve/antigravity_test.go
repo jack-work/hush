@@ -91,7 +91,7 @@ func TestAntigravityConfigPinsEveryEndpoint(t *testing.T) {
 	if in.TokenURL != oauth.AntigravityTokenURL || in.AuthorizeURL != oauth.AntigravityAuthorizeURL || in.ClientID != oauth.AntigravityClientID || in.RedirectURI != oauth.AntigravityRedirectURI || in.Scopes != oauth.AntigravityScopes {
 		t.Fatal("defaults are not the pinned values")
 	}
-	if got := in.OAuthConfig(geminiName); got.Grant != oauth.GrantAntigravity || !oauth.AntigravityPinned(got) {
+	if got := in.OAuthConfig(geminiName); got.Grant != oauth.GrantAntigravity || !pinnedProvider(oauth.GrantAntigravity).Pinned(got) {
 		t.Fatalf("oauth config %+v", got)
 	}
 	if hosts := cfg.EgressHosts(); len(hosts) != 1 || hosts[0] != "oauth2.googleapis.com:443" {

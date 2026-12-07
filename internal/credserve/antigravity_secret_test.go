@@ -25,7 +25,7 @@ func TestAntigravityClientSecretFileIsAPathOnTheAntigravityKindOnly(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Instances["gemini"].OAuthConfig("gemini"); got.ClientSecretFile != "/run/credentials/hush-cred.service/gemini-client-secret" || !oauth.AntigravityPinned(got) {
+	if got := cfg.Instances["gemini"].OAuthConfig("gemini"); got.ClientSecretFile != "/run/credentials/hush-cred.service/gemini-client-secret" || !pinnedProvider(oauth.GrantAntigravity).Pinned(got) {
 		t.Fatalf("oauth config %+v", got)
 	}
 	for name, body := range map[string]string{

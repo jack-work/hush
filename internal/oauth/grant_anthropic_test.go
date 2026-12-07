@@ -61,11 +61,11 @@ func TestAnthropicGrantRefusesAnythingButThePinnedSignIn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := anthropicConfig()
 			change(&cfg)
-			if (anthropicGrant{}).Validate(cfg, anthropicSeed()) == nil {
+			if grants[GrantAnthropic].Validate(cfg, anthropicSeed()) == nil {
 				t.Fatal("unpinned registration accepted")
 			}
 			doer := &unreachableDoer{}
-			if _, err := (anthropicGrant{}).Mint(context.Background(), doer, cfg, "refresh-seed"); err == nil || doer.calls != 0 {
+			if _, err := grants[GrantAnthropic].Mint(context.Background(), doer, cfg, "refresh-seed"); err == nil || doer.calls != 0 {
 				t.Fatalf("unpinned mint reached the network: calls %d err %v", doer.calls, err)
 			}
 		})
@@ -77,11 +77,11 @@ func TestAnthropicGrantRefusesAnythingButThePinnedSignIn(t *testing.T) {
 		"header split":  {AccessToken: "a\r\nX: y", RefreshToken: "r", ExpiresIn: 60},
 		"huge lifetime": {AccessToken: "a", RefreshToken: "r", ExpiresIn: 1 << 30},
 	} {
-		if (anthropicGrant{}).Validate(anthropicConfig(), tok) == nil {
+		if grants[GrantAnthropic].Validate(anthropicConfig(), tok) == nil {
 			t.Fatalf("%s: unsafe token pair accepted", name)
 		}
 	}
-	if (anthropicGrant{}).Validate(anthropicConfig(), anthropicSeed()) != nil {
+	if grants[GrantAnthropic].Validate(anthropicConfig(), anthropicSeed()) != nil {
 		t.Fatal("pinned registration refused")
 	}
 }
@@ -149,7 +149,7 @@ func TestAnthropicRefreshRotatesOneChainOncePerBurst(t *testing.T) {
 }
 
 func TestAnthropicRefreshKeepsTheOldRefreshTokenWhenNoneRotates(t *testing.T) {
-	tok, err := (anthropicGrant{}).Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"access-new","expires_in":3600}`}.client(), anthropicConfig(), "refresh-seed")
+	tok, err := grants[GrantAnthropic].Mint(context.Background(), fakeDoer{status: 200, body: `{"access_token":"access-new","expires_in":3600}`}.client(), anthropicConfig(), "refresh-seed")
 	if err != nil || tok.RefreshToken != "refresh-seed" || tok.AccessToken != "access-new" {
 		t.Fatalf("got %+v %v", tok, err)
 	}
@@ -171,7 +171,7 @@ func TestAnthropicTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) {
 		{200, `TOKEN_CANARY`, false},
 		{200, `{"access_token":"TOKEN_CANARY","expires_in":0}`, false},
 	} {
-		_, err := (anthropicGrant{}).Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), anthropicConfig(), "refresh-seed")
+		_, err := grants[GrantAnthropic].Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), anthropicConfig(), "refresh-seed")
 		if err == nil || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "refresh-seed") {
 			t.Fatalf("%d: unsafe or missing error %v", tc.status, err)
 		}
@@ -189,7 +189,7 @@ func TestAnthropicTokenRedirectDoesNotSpendRefreshAgain(t *testing.T) {
 		w.Header().Set("Location", foreign.URL+"/TOKEN_CANARY")
 		w.WriteHeader(307)
 	})
-	_, err := (anthropicGrant{}).Mint(context.Background(), client, anthropicConfig(), "REFRESH_CANARY")
+	_, err := grants[GrantAnthropic].Mint(context.Background(), client, anthropicConfig(), "REFRESH_CANARY")
 	if err == nil || followed.Load() != 0 || strings.Contains(err.Error(), "TOKEN_CANARY") || strings.Contains(err.Error(), "REFRESH_CANARY") {
 		t.Fatalf("redirect not contained: followed %d err %v", followed.Load(), err)
 	}

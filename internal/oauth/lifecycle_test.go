@@ -90,7 +90,7 @@ func assertStoppedAPIs(t *testing.T, m *Manager) {
 		"try refresh":         func() error { _, err := m.TryRefresh(testCfg.Name); return err },
 		"try refresh unknown": func() error { _, err := m.TryRefresh("unregistered"); return err },
 		"begin login":         func() error { return m.BeginLogin(testCfg.Name) },
-		"complete login":      func() error { return m.CompleteChatGPTLogin(context.Background(), chatGPTConfig(), "c", "v") },
+		"complete login":      func() error { return m.CompleteLogin(context.Background(), chatGPTConfig(), "c", "", "v", 0) },
 		"get":                 func() error { _, err := m.Get(testCfg.Name); return err },
 		"lease":               func() error { _, err := m.Lease(testCfg.Name); return err },
 		"full refresh":        func() error { _, _, err := m.RefreshFull(testCfg.Name); return err },
@@ -541,7 +541,7 @@ func TestStopDrainsActiveChatGPTLoginCompletion(t *testing.T) {
 			m.httpClient = &http.Client{Transport: d}
 			completed := make(chan error, 1)
 			go func() {
-				completed <- m.CompleteChatGPTLogin(context.Background(), cfg, "auth-code", "pkce-verifier")
+				completed <- m.CompleteLogin(context.Background(), cfg, "auth-code", "", "pkce-verifier", 0)
 			}()
 			<-d.entered
 			stopped := make(chan error, 1)

@@ -148,9 +148,9 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 		}
 	}
 
-	if err == nil && st.cfg.Grant == GrantChatGPT && cur != nil && tok.Metadata["account_id"] != cur.metadata["account_id"] {
+	if p, ok := PinnedProvider(st.cfg.Grant); err == nil && ok && p.AccountBound() && cur != nil && tok.Metadata["account_id"] != cur.metadata["account_id"] {
 		m.uncertain()
-		err = m.latchRelogin(st, cur, fmt.Errorf("%w: ChatGPT account changed; sign in again", ErrRefreshPermanent))
+		err = m.latchRelogin(st, cur, fmt.Errorf("%w: %s account changed; sign in again", ErrRefreshPermanent, p.Label))
 	}
 	if err == nil {
 		newTok := newTokenState(tok, currentRefresh(cur), time.Now())
@@ -261,7 +261,7 @@ func reloginError(cfg Config, reason string) error {
 }
 
 func reloginCommand(cfg Config) string {
-	if cfg.Grant == GrantChatGPT || cfg.Grant == GrantAnthropic || cfg.Grant == GrantAntigravity {
+	if _, ok := PinnedProvider(cfg.Grant); ok {
 		return "hush cred login " + cfg.Name
 	}
 	if cfg.Grant == "" || cfg.Grant == GrantRefreshToken {

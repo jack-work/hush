@@ -329,6 +329,9 @@ func parseNarrow(raw string, in Instance) (*appNarrowing, *narrowError) {
 	if len(raw) > maxNarrowBytes {
 		return nil, invalidNarrow("narrow is longer than %d bytes", maxNarrowBytes)
 	}
+	if key := repeatedKey(json.NewDecoder(strings.NewReader(raw))); key != "" {
+		return nil, invalidNarrow("narrow names %q twice", key)
+	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var n appNarrowing
@@ -418,4 +421,38 @@ func (s *Server) answerCred(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 	s.answer(w, name)
+}
+
+func repeatedKey(dec *json.Decoder) string {
+	tok, err := dec.Token()
+	if err != nil {
+		return ""
+	}
+	switch tok {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				return ""
+			}
+			key, _ := k.(string)
+			if seen[key] {
+				return key
+			}
+			seen[key] = true
+			if r := repeatedKey(dec); r != "" {
+				return r
+			}
+		}
+		dec.Token()
+	case json.Delim('['):
+		for dec.More() {
+			if r := repeatedKey(dec); r != "" {
+				return r
+			}
+		}
+		dec.Token()
+	}
+	return ""
 }

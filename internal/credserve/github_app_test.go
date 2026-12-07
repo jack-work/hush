@@ -530,6 +530,8 @@ func TestGitHubAppRefusesANarrowingBeyondItsCeiling(t *testing.T) {
 		"any query on another kind": {"plain", "?x=1", 400, "invalid_request"},
 		"narrow twice":              {"gh-admin", narrowQuery(`{"permissions":{"contents":"read"}}`) + "&narrow=x", 400, "invalid_narrow"},
 		"a kind that cannot narrow": {"plain", narrowQuery(`{"permissions":{"contents":"read"}}`), 400, "narrow_unsupported"},
+		"a permission named twice":  {"gh-admin", narrowQuery(`{"permissions":{"administration":"write","administration":"read"}}`), 400, "invalid_narrow"},
+		"permissions named twice":   {"gh-release", narrowQuery(`{"permissions":{"contents":"write"},"permissions":{"contents":"read"},"repositories":["alpha-repo"]}`), 400, "invalid_narrow"},
 	} {
 		a := g.do(http.MethodGet, "/cred/"+c.inst+c.query)
 		if a.status != c.status || a.Error != c.code || a.Token != "" {

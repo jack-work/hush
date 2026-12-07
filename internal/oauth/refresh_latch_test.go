@@ -23,7 +23,7 @@ func deadGrant(t *testing.T) (*Manager, *tokenAwareDoer, string, *age.X25519Iden
 	withPrev.prevRefresh = "R0"
 	st.tokens.Store(&withPrev)
 	doer := &tokenAwareDoer{accept: map[string]string{}}
-	m.httpClient = doer
+	m.httpClient = clientOver(doer)
 	return m, doer, dir, key
 }
 
@@ -63,7 +63,7 @@ func TestDeadGrantSurvivesRestart(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	after := &tokenAwareDoer{accept: map[string]string{}}
-	restarted.httpClient = after
+	restarted.httpClient = clientOver(after)
 	for i := 0; i < 10; i++ {
 		if _, err := restarted.Refresh(testCfg.Name); !errors.Is(err, ErrRefreshPermanent) {
 			t.Fatalf("after restart: err = %v, want ErrRefreshPermanent", err)
@@ -86,7 +86,7 @@ func TestLoginRevivesDeadGrant(t *testing.T) {
 	doer := &tokenAwareDoer{accept: map[string]string{
 		"R5": `{"access_token":"A6","refresh_token":"R6","expires_in":600}`,
 	}}
-	m.httpClient = doer
+	m.httpClient = clientOver(doer)
 	got, err := m.Refresh(testCfg.Name)
 	if err != nil || got != "A6" {
 		t.Fatalf("refresh after login = %q, %v; want A6", got, err)
@@ -106,7 +106,7 @@ func TestNewerDiskTokensReviveDeadGrant(t *testing.T) {
 		t.Fatalf("other login: %v", err)
 	}
 	doer := &tokenAwareDoer{accept: map[string]string{}}
-	m.httpClient = doer
+	m.httpClient = clientOver(doer)
 	got, err := m.Refresh(testCfg.Name)
 	if err != nil || got != "A9" {
 		t.Fatalf("refresh = %q, %v; want A9 adopted from disk", got, err)

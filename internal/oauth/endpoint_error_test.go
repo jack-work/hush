@@ -70,7 +70,7 @@ func TestARefusalNeverCarriesTheTokenEndpointBody(t *testing.T) {
 			dir, key := t.TempDir(), newTestKey(t)
 			m, logs := loggedManager(t, dir, key)
 			registerLeaky(t, m)
-			m.httpClient = echoDoer{status: 400, body: body}
+			m.httpClient = clientOver(echoDoer{status: 400, body: body})
 
 			_, _, err := m.RefreshFull(testCfg.Name)
 			if !errors.Is(err, ErrRefreshPermanent) {
@@ -100,7 +100,7 @@ func TestATransientFailureNeverCarriesTheBody(t *testing.T) {
 	dir, key := t.TempDir(), newTestKey(t)
 	m, logs := loggedManager(t, dir, key)
 	registerLeaky(t, m)
-	m.httpClient = echoDoer{status: 503, body: "upstream said: refresh_token=" + leakRefresh}
+	m.httpClient = clientOver(echoDoer{status: 503, body: "upstream said: refresh_token=" + leakRefresh})
 
 	_, _, err := m.RefreshFull(testCfg.Name)
 	if err == nil || errors.Is(err, ErrRefreshPermanent) {
@@ -119,7 +119,7 @@ func TestTheLatchRedactsTheGrantsOwnTokens(t *testing.T) {
 	if err := m.Register(testCfg, Tokens{AccessToken: access, RefreshToken: refresh, ExpiresIn: 600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	m.httpClient = echoDoer{status: 400, body: `{"error":"invalid_grant","error_description":"bearer ` + access + ` is stale"}`}
+	m.httpClient = clientOver(echoDoer{status: 400, body: `{"error":"invalid_grant","error_description":"bearer ` + access + ` is stale"}`})
 
 	_, _, err := m.RefreshFull(testCfg.Name)
 	if !errors.Is(err, ErrRefreshPermanent) {
@@ -143,7 +143,7 @@ func TestASecretAcrossTheCapIsRedactedWhole(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	description := strings.Repeat("a", descriptionMax-30) + " " + refresh + " tail"
-	m.httpClient = echoDoer{status: 400, body: `{"error":"invalid_grant","error_description":"` + description + `"}`}
+	m.httpClient = clientOver(echoDoer{status: 400, body: `{"error":"invalid_grant","error_description":"` + description + `"}`})
 
 	_, _, err := m.RefreshFull(testCfg.Name)
 	if !errors.Is(err, ErrRefreshPermanent) {

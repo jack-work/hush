@@ -256,8 +256,14 @@ func TestAntigravityRefusedRefreshLatchesTheCredCommandAndLeaksNothing(t *testin
 	}
 }
 
-func TestPinnedTokenRequestsRefuseADoerWhoseRedirectsTheyCannotRefuse(t *testing.T) {
+func TestTokenRequestsRefuseADoerWhoseRedirectsTheyCannotRefuse(t *testing.T) {
 	for name, mint := range map[string]func(httpDoer) (Tokens, error){
+		"generic refresh": func(d httpDoer) (Tokens, error) {
+			return refreshTokenGrant{}.Mint(context.Background(), d, testCfg, "refresh-seed")
+		},
+		"generic code exchange": func(d httpDoer) (Tokens, error) {
+			return GenericEndpoint(testCfg.TokenURL, testCfg.ClientID, "https://token.invalid/cb").ExchangeCode(context.Background(), d, "code-seed", "state-seed", "verifier-seed")
+		},
 		"antigravity": func(d httpDoer) (Tokens, error) {
 			return (antigravityGrant{}).Mint(context.Background(), d, antigravityConfig(), "1//refresh-seed")
 		},

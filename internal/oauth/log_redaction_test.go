@@ -34,7 +34,7 @@ func TestATokenEndpointsBodyNeverReachesTheLog(t *testing.T) {
 			if err := m.Register(testCfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 3600}); err != nil {
 				t.Fatal(err)
 			}
-			m.httpClient = doer
+			m.httpClient = clientOver(doer)
 			_, err := m.Refresh("prov")
 			if err != nil && strings.Contains(err.Error(), marker) {
 				t.Fatalf("the refresh error carries the endpoint's body: %v", err)

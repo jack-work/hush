@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -205,7 +206,7 @@ type Manager struct {
 	cancel context.CancelFunc
 
 	// httpClient is overridable for tests.
-	httpClient httpDoer
+	httpClient *http.Client
 
 	now           func() time.Time
 	jitter        func(time.Duration) time.Duration

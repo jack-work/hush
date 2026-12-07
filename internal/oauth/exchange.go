@@ -113,9 +113,6 @@ func (e TokenEndpoint) redirectRefusing(doer httpDoer) (httpDoer, error) {
 	if client, ok := refusingRedirects(doer); ok {
 		return client, nil
 	}
-	if e.generic {
-		return doer, nil
-	}
 	return nil, fmt.Errorf("%w: no client that refuses redirects for the %s request", ErrRefreshTransient, e.what())
 }
 

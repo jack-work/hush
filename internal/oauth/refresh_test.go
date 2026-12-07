@@ -31,6 +31,12 @@ func (f fakeDoer) RoundTrip(r *http.Request) (*http.Response, error) { return f.
 
 func (f fakeDoer) client() *http.Client { return &http.Client{Transport: f} }
 
+type doerTransport struct{ httpDoer }
+
+func (d doerTransport) RoundTrip(r *http.Request) (*http.Response, error) { return d.Do(r) }
+
+func clientOver(d httpDoer) *http.Client { return &http.Client{Transport: doerTransport{d}} }
+
 func newTestKey(t *testing.T) *age.X25519Identity {
 	t.Helper()
 	key, err := age.GenerateX25519Identity()
@@ -73,7 +79,7 @@ func TestRefreshAdoptsRotatedDiskTokens(t *testing.T) {
 	}
 
 	// The endpoint permanently rejects our (stale) refresh token.
-	m.httpClient = fakeDoer{status: 400, body: `{"error":"invalid_grant"}`}
+	m.httpClient = clientOver(fakeDoer{status: 400, body: `{"error":"invalid_grant"}`})
 
 	tok, err := m.Refresh("prov")
 	if err != nil {
@@ -95,7 +101,7 @@ func TestRefreshPermanentWhenDiskUnchanged(t *testing.T) {
 	if err := m.Register(testCfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 3600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	m.httpClient = fakeDoer{status: 400, body: `{"error":"invalid_grant"}`}
+	m.httpClient = clientOver(fakeDoer{status: 400, body: `{"error":"invalid_grant"}`})
 
 	if _, err := m.Refresh("prov"); !errors.Is(err, ErrRefreshPermanent) {
 		t.Fatalf("want ErrRefreshPermanent, got %v", err)
@@ -110,7 +116,7 @@ func TestRefreshSuccessRotatesDisk(t *testing.T) {
 	if err := m.Register(testCfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 3600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	m.httpClient = fakeDoer{status: 200, body: `{"access_token":"A2","refresh_token":"R2","expires_in":3600}`}
+	m.httpClient = clientOver(fakeDoer{status: 200, body: `{"access_token":"A2","refresh_token":"R2","expires_in":3600}`})
 
 	tok, err := m.Refresh("prov")
 	if err != nil {
@@ -178,7 +184,7 @@ func TestRefreshFallsBackToPreviousToken(t *testing.T) {
 	doer := &tokenAwareDoer{accept: map[string]string{
 		"R_good": `{"access_token":"A2","refresh_token":"R2","expires_in":600}`,
 	}}
-	m.httpClient = doer
+	m.httpClient = clientOver(doer)
 
 	got, err := m.Refresh(testCfg.Name)
 	if err != nil {
@@ -221,7 +227,7 @@ func TestRefreshGivesUpWhenBothTokensAreDead(t *testing.T) {
 	st.tokens.Store(&dead)
 
 	doer := &tokenAwareDoer{accept: map[string]string{}}
-	m.httpClient = doer
+	m.httpClient = clientOver(doer)
 
 	if _, err := m.Refresh(testCfg.Name); !errors.Is(err, ErrRefreshPermanent) {
 		t.Fatalf("err = %v, want ErrRefreshPermanent", err)

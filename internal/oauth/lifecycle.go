@@ -1,6 +1,9 @@
 package oauth
 
-import "errors"
+import (
+	"errors"
+	"net/http"
+)
 
 var ErrStopped = errors.New("oauth: manager is stopped")
 var ErrDrainUncertain = errors.New("oauth: shutdown drained with unresolved credential state")
@@ -52,7 +55,7 @@ func (m *Manager) Stop() error {
 	return err
 }
 
-func (m *Manager) mintClient() (httpDoer, error) {
+func (m *Manager) mintClient() (*http.Client, error) {
 	m.lifeMu.Lock()
 	defer m.lifeMu.Unlock()
 	if m.stopping {

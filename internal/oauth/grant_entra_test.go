@@ -164,7 +164,7 @@ func TestEntraValidateNeedsWhatARefreshNeeds(t *testing.T) {
 func TestEntraRegistersAndRefreshesThroughTheManager(t *testing.T) {
 	m := newGrantManager(t)
 	d := &recordingDoer{status: 200, body: `{"access_token":"A2","refresh_token":"R2","expires_in":3600}`}
-	m.httpClient = d
+	m.httpClient = clientOver(d)
 	if err := m.Register(entraConfig(), Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 3600}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}

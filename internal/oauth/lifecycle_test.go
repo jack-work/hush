@@ -62,7 +62,7 @@ func startDrainFixture(t *testing.T, mode string) (*Manager, *drainDoer, *bytes.
 		d.status = 400
 		d.body = `{"error":"invalid_grant","error_description":"FAKE_ERROR_CANARY"}`
 	}
-	m.httpClient = d
+	m.httpClient = clientOver(d)
 	var once sync.Once
 	release := func() { once.Do(func() { close(d.release) }) }
 	t.Cleanup(release)

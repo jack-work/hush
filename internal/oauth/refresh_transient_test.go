@@ -162,14 +162,14 @@ func TestTransportFailureKeepsThePairAndALaterRefreshSucceeds(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			f := newTransientFixture(t, grant)
 			reachable := f.m.httpClient
-			f.m.httpClient = refusingDoer{}
+			f.m.httpClient = clientOver(refusingDoer{})
 			if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) || errors.Is(err, ErrRefreshPermanent) {
 				t.Fatalf("err = %v, want transient only", err)
 			}
 			f.wantPairKept(t)
 
 			f.end.answer(minted("A2", "R2"))
-			f.m.httpClient = reachable
+			f.m.httpClient = clientOver(reachable)
 			f.advance(time.Minute)
 			if got, err := f.m.Refresh(f.cfg.Name); err != nil || got != "A2" {
 				t.Fatalf("after the network came back: %q, %v", got, err)

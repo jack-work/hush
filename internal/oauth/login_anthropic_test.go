@@ -69,7 +69,7 @@ func TestAnthropicLoginNeedsAReservationAndThePinnedConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := newTestManager(t, t.TempDir(), newTestKey(t))
 			doer := &unreachableDoer{}
-			m.httpClient = doer
+			m.httpClient = clientOver(doer)
 			cfg := anthropicConfig()
 			prepare(m, &cfg)
 			if err := m.CompleteAnthropicLogin(context.Background(), cfg, "c", "s", "v"); err != ErrOperationBusy || doer.calls != 0 {

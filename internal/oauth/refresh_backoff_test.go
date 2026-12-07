@@ -30,7 +30,7 @@ func TestTransientRefreshBacksOff(t *testing.T) {
 	clock := time.Unix(1_000_000, 0)
 	m.now = func() time.Time { return clock }
 	doer := &countingDoer{status: 503, body: "upstream down"}
-	m.httpClient = doer
+	m.httpClient = clientOver(doer)
 
 	var postedAt []time.Time
 	step := 100 * time.Millisecond

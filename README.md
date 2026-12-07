@@ -16,6 +16,8 @@ I started out as a guy with an [age](https://age-encryption.org) key and a unix 
 go install github.com/jack-work/hush@latest && hush init
 ```
 
+working on me? the map of the code, package by package and socket by socket: [docs/current-state.md](docs/current-state.md).
+
 ## two jobs, one binary
 
 | | the agent | the minter |

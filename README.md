@@ -22,7 +22,7 @@ go install github.com/jack-work/hush@latest && hush init
 |---|---|---|
 | runs as | you, on your own box | its own system user, `hush`, on a host |
 | started by | `hush up`, or socket activation | `hush.service` (NixOS: `services.hush`) |
-| holds | your age identity, sealed command secrets, OAuth pairs | plan sign-ins: ChatGPT, Copilot, Anthropic, any refresh-token OAuth, or a token another tool already keeps |
+| holds | your age identity, sealed command secrets, OAuth pairs | plan sign-ins: ChatGPT, Copilot, Anthropic, Antigravity, any refresh-token OAuth, or a token another tool already keeps |
 | answers | you, on `$XDG_RUNTIME_DIR/hush/agent.sock` | named uids, one socket per principal, `GET /cred/<name>` |
 | hands out | a secret into one child process | a short-lived bearer and its expiry, never the refresh token |
 

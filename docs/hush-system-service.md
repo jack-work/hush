@@ -7,7 +7,7 @@ minter as system user `hush` (uid and gid 476), with its state in
 | socket | unit | who connects | what it answers |
 |---|---|---|---|
 | `/run/hush/cred.sock` | `hush-cred.socket` | `credUsers` (default `[ "figaro" ]`) | `GET /cred/<name>` for every instance but the `static` ones: a short-lived bearer and its expiry. Nothing else. |
-| `/run/hush/drop.sock` | `hush-drop.socket` | `dropUsers` (default none, and then no socket) | `PUT /secret/<name>` (`static` instances, write-only), `POST /login-start/<name>`, `POST /login-complete/<name>` (ChatGPT, Copilot and Anthropic instances), `POST /refresh/<name>` for the instances in `dropRefresh` (default every instance) or under a live consent grant to the `drop` principal; any other is 403 `not_granted`. Replies carry status, a sign-in URL or a device code, never a token. |
+| `/run/hush/drop.sock` | `hush-drop.socket` | `dropUsers` (default none, and then no socket) | `PUT /secret/<name>` (`static` instances, write-only), `POST /login-start/<name>`, `POST /login-complete/<name>` (ChatGPT, Copilot, Anthropic and Antigravity instances; an Antigravity start may name a `redirect_port`), `POST /refresh/<name>` for the instances in `dropRefresh` (default every instance) or under a live consent grant to the `drop` principal; any other is 403 `not_granted`. Replies carry status, a sign-in URL or a device code, never a token. |
 | `/run/hush/admin.sock` | `hush-admin.socket` | the `hush` uid; root reaches it with `runuser -u hush` | `GET /status`, `POST /refresh/<name>`, the sign-in routes, `GET /cred/<name>` |
 | `/run/hush/<principal>.sock` | `hush-<principal>.socket` | that principal's `users` | `GET /cred/<name>` for its granted instances |
 | `/run/hush/systemd.sock` | `hush-loadcredential.socket` | systemd itself (peer uid 0), for units in `unitGrants` (default none, and then no socket) | raw bytes, no HTTP: the token for `LoadCredential=<id>:/run/hush/systemd.sock`, or nothing |
@@ -73,7 +73,7 @@ name   = "anthropic-work"
   served only on the socket of a principal whose `credentials` list it
   (`principals.rou2.credentials = [ "explabs" ]`), never on the cred socket.
 
-- ChatGPT, Copilot and Anthropic, from a person in `dropUsers`, with the
+- ChatGPT, Copilot, Anthropic and Antigravity, from a person in `dropUsers`, with the
   minter running:
 
   ```sh
@@ -84,7 +84,9 @@ name   = "anthropic-work"
   ```
 
   For an Anthropic instance the code is the `code#state` Anthropic shows after
-  sign-in; a foreign or malformed paste answers 400 and spends nothing.
+  sign-in; a foreign or malformed paste answers 400 and spends nothing. For an
+  Antigravity instance the code is the whole address the browser ends on
+  ([antigravity-credentials.md](antigravity-credentials.md)).
 
 - Anthropic at the host's terminal still works, with the minter stopped (the
   state lock refuses a second owner):

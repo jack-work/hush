@@ -159,6 +159,8 @@ services.hush-agent.enable = true;
 /var/lib/hush/                             minter: one sealed token file per instance
 ```
 
+those two are where the NixOS module puts the minter, and its `hush-cred` wrapper passes them for you. a bare `hush cred serve` or `hush cred login` still defaults to the old names, `/etc/hush-cred/config.toml` and `/var/lib/hush-cred`: outside the module, give `--config` and `--state-dir`.
+
 ## config
 
 ```toml

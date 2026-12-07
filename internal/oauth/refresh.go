@@ -118,10 +118,17 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 	if errors.Is(err, ErrRefreshPermanent) {
 		// A permanent rejection usually means our refresh token was
 		// rotated away by another process whose success is already on
-		// disk. Adopt the newer disk state instead of failing.
+		// disk. Adopt the newer disk state instead of failing, unless that
+		// process was refused since and latched it.
 		if disk, ok := m.newerOnDisk(st); ok {
-			m.logger.Printf("oauth: %s refresh rejected; adopting newer tokens from disk (rotated by another process)", st.cfg.Name)
 			st.tokens.Store(&disk)
+			if disk.relogin != "" {
+				m.logger.Printf("oauth: %s refresh rejected; the newer tokens on disk are latched for sign-in too", st.cfg.Name)
+				err := reloginError(st.cfg, disk.relogin)
+				m.finish(op, st, "", err)
+				return "", err
+			}
+			m.logger.Printf("oauth: %s refresh rejected; adopting newer tokens from disk (rotated by another process)", st.cfg.Name)
 			m.finish(op, st, disk.access, nil)
 			return disk.access, nil
 		}

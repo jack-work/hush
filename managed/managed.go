@@ -51,6 +51,7 @@ import (
 	"github.com/jack-work/hush/internal/daemon"
 	"github.com/jack-work/hush/internal/identity"
 	"github.com/jack-work/hush/internal/oskeyring"
+	"github.com/jack-work/hush/internal/peercred"
 	"github.com/jack-work/hush/internal/unlock"
 )
 
@@ -415,8 +416,12 @@ func (h *Hush) ensureAgent() error {
 		}
 	}
 	// Already running?
-	if h.client.Ping() == nil {
+	pingErr := h.client.Ping()
+	if pingErr == nil {
 		return nil
+	}
+	if errors.Is(pingErr, peercred.ErrForeign) || errors.Is(pingErr, peercred.ErrUnknown) {
+		return pingErr
 	}
 
 	switch h.mode {

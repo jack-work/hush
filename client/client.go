@@ -79,12 +79,19 @@ var (
 	ErrOAuthDrainUncertain   = &Error{Code: agent.ErrCodeOAuthDrainUncertain}
 )
 
+func notRunning(err error) error {
+	if errors.Is(err, peercred.ErrForeign) || errors.Is(err, peercred.ErrUnknown) {
+		return err
+	}
+	return fmt.Errorf("hush agent ain't running. wake me up first:\n\n  hush up -d")
+}
+
 // Decrypt sends encrypted values to the agent and returns plaintext values.
 // Values not wrapped in AGE-ENC[...] are passed through as-is.
 func (c *Client) Decrypt(values map[string]string) (map[string]string, error) {
 	resp, err := c.rpc(agent.Request{Op: "decrypt", Values: values})
 	if err != nil {
-		return nil, fmt.Errorf("hush agent ain't running. wake me up first:\n\n  hush up -d")
+		return nil, notRunning(err)
 	}
 	if !resp.OK {
 		return nil, fmt.Errorf("agent says: %s", resp.Error)
@@ -97,7 +104,7 @@ func (c *Client) Decrypt(values map[string]string) (map[string]string, error) {
 func (c *Client) Encrypt(values map[string]string) (map[string]string, error) {
 	resp, err := c.rpc(agent.Request{Op: "encrypt", Values: values})
 	if err != nil {
-		return nil, fmt.Errorf("hush agent ain't running. wake me up first:\n\n  hush up -d")
+		return nil, notRunning(err)
 	}
 	if !resp.OK {
 		return nil, fmt.Errorf("agent says: %s", resp.Error)

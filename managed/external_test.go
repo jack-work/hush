@@ -3,11 +3,14 @@
 package managed
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/jack-work/hush/internal/peercred"
 )
 
 func fakeAgentIn(t *testing.T, dir string) {
@@ -98,5 +101,32 @@ func TestAnEmbeddedStartRechecksTheDirBeforeItPings(t *testing.T) {
 	fakeAgentIn(t, dir)
 	if err := h.EnsureReady(); err == nil {
 		t.Fatal("a start pinged an agent in a directory made open after the client was built")
+	}
+}
+
+func TestAStartThatMeetsAForeignAgentNamesItInsteadOfSpawningAnother(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "hm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
+	dir := filepath.Join(tmp, "probe-hush-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Options{AppName: "probe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeAgentIn(t, dir)
+	own := peercred.OwnUID
+	peercred.OwnUID = func() int { return os.Getuid() + 1 }
+	t.Cleanup(func() { peercred.OwnUID = own })
+	if err := h.EnsureReady(); !errors.Is(err, peercred.ErrForeign) {
+		t.Fatalf("a start that met a foreign agent did not name it: %v", err)
 	}
 }

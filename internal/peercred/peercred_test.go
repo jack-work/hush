@@ -3,6 +3,7 @@
 package peercred
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -60,5 +61,30 @@ func TestAListenerRunByAnotherUserIsRefused(t *testing.T) {
 	err = CheckOwn(conn, path)
 	if err == nil || !strings.Contains(err.Error(), "run by uid") {
 		t.Fatalf("a listener run by another uid was accepted: %v", err)
+	}
+}
+
+func TestAConnectionWhosePeerCannotBeReadIsRefusedNotTrusted(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	err := CheckOwn(a, "pipe")
+	if err == nil || !errors.Is(err, ErrUnknown) {
+		t.Fatalf("a connection whose peer could not be read was accepted: %v", err)
+	}
+}
+
+func TestTheRefusalOfAForeignListenerIsATypedError(t *testing.T) {
+	_, path := listenShort(t)
+	own := OwnUID
+	OwnUID = func() int { return os.Getuid() + 1 }
+	t.Cleanup(func() { OwnUID = own })
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := CheckOwn(conn, path); !errors.Is(err, ErrForeign) {
+		t.Fatalf("got %v, want ErrForeign", err)
 	}
 }

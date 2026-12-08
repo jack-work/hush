@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,13 +37,13 @@ func RunHelperIfAsked(t *testing.T) {
 	}
 }
 
-func StartListenerAsAnotherUser(t *testing.T, helperTest string) string {
+func StartListenerAsAnotherUser(t *testing.T, helperTest string) (string, int) {
 	t.Helper()
 	unshare, err := exec.LookPath("unshare")
 	if err != nil {
 		t.Skip("unshare is not installed")
 	}
-	dir, err := os.MkdirTemp("", "pf")
+	dir, err := os.MkdirTemp(sharedTempRoot(), "pf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +67,7 @@ func StartListenerAsAnotherUser(t *testing.T, helperTest string) string {
 	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Lstat(path); err == nil {
-			return path
+			return path, hostUID(t, cmd.Process.Pid)
 		}
 		select {
 		case <-exited:
@@ -74,7 +76,7 @@ func StartListenerAsAnotherUser(t *testing.T, helperTest string) string {
 		}
 	}
 	t.Skip("the process as another user never started listening")
-	return ""
+	return "", 0
 }
 
 func copyExecutable(from, to string) error {
@@ -95,4 +97,34 @@ func copyExecutable(from, to string) error {
 		return err
 	}
 	return os.Chmod(to, 0o755)
+}
+
+func sharedTempRoot() string {
+	for _, root := range []string{"/var/tmp", "/tmp"} {
+		if fi, err := os.Stat(root); err == nil && fi.IsDir() && fi.Mode().Perm()&0o001 != 0 {
+			return root
+		}
+	}
+	return ""
+}
+
+func hostUID(t *testing.T, pid int) int {
+	t.Helper()
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		t.Skipf("cannot read the helper's user: %v", err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
+			fields := strings.Fields(rest)
+			if len(fields) > 0 {
+				uid, err := strconv.Atoi(fields[0])
+				if err == nil {
+					return uid
+				}
+			}
+		}
+	}
+	t.Skip("the helper's user is not in /proc")
+	return 0
 }

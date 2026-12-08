@@ -15,7 +15,10 @@ import (
 func TestForeignListenerHelperProcess(t *testing.T) { peercredtest.RunHelperIfAsked(t) }
 
 func TestARealForeignListenerIsRefusedByItsActualUID(t *testing.T) {
-	path := peercredtest.StartListenerAsAnotherUser(t, "TestForeignListenerHelperProcess")
+	path, want := peercredtest.StartListenerAsAnotherUser(t, "TestForeignListenerHelperProcess")
+	if want == os.Getuid() {
+		t.Skip("the helper did not end up as another user on this system")
+	}
 	conn, err := net.Dial("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -25,11 +28,11 @@ func TestARealForeignListenerIsRefusedByItsActualUID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the peer uid could not be read: %v", err)
 	}
-	if uid == os.Getuid() {
-		t.Skip("the helper did not end up as another user on this system")
+	if uid != want {
+		t.Fatalf("the peer of a listener run by uid %d was read as uid %d", want, uid)
 	}
 	err = CheckOwn(conn, path)
-	if err == nil || !strings.Contains(err.Error(), "uid "+strconv.Itoa(uid)) {
-		t.Fatalf("a listener really run by uid %d was accepted: %v", uid, err)
+	if err == nil || !strings.Contains(err.Error(), "uid "+strconv.Itoa(want)) {
+		t.Fatalf("a listener really run by uid %d was accepted: %v", want, err)
 	}
 }

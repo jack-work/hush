@@ -13,6 +13,7 @@ import (
 
 	"github.com/jack-work/hush/internal/daemon"
 	"github.com/jack-work/hush/internal/identity"
+	"github.com/jack-work/hush/internal/peercred"
 )
 
 // SpawnEnvVar is the environment variable set on re-exec'd child processes
@@ -77,7 +78,7 @@ func ping(sockPath string) error {
 		return err
 	}
 	defer conn.Close()
-	return nil
+	return peercred.CheckOwn(conn, sockPath)
 }
 
 // SocketIsListening reports whether some process is listening on the

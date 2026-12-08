@@ -25,6 +25,7 @@ import (
 	"github.com/jack-work/hush/config"
 	"github.com/jack-work/hush/internal/agent"
 	"github.com/jack-work/hush/internal/oauth"
+	"github.com/jack-work/hush/internal/peercred"
 )
 
 // Client talks to a running hush agent over a unix socket.
@@ -317,6 +318,9 @@ func (c *Client) rpc(req agent.Request) (*agent.Response, error) {
 		return nil, err
 	}
 	defer conn.Close()
+	if err := peercred.CheckOwn(conn, c.sockPath); err != nil {
+		return nil, err
+	}
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
 
 	if err := json.NewEncoder(conn).Encode(req); err != nil {

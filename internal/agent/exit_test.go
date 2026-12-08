@@ -3,6 +3,7 @@ package agent
 import (
 	"net"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -97,5 +98,92 @@ func TestAnAgentThatDrainsInTimeIsNotCutOffByTheCeiling(t *testing.T) {
 	}
 	if _, exited := rec.exited(600 * time.Millisecond); exited {
 		t.Fatal("an agent that drained in time was cut off by the ceiling")
+	}
+}
+
+func TestTheAgentListensBeforeTheOAuthStoreStartsAndSurvivesASlowStart(t *testing.T) {
+	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	rec := newExitRecorder()
+	release := make(chan struct{})
+	a.startupDeadline = 200 * time.Millisecond
+	a.exit = rec.exit
+	a.startOAuth = func() error { <-release; return nil }
+	done := make(chan error, 1)
+	go func() { done <- a.Run() }()
+	waitForSocket(t, filepath.Join(a.runtimeDir, "agent.sock"))
+	if _, exited := rec.exited(800 * time.Millisecond); exited {
+		t.Fatal("an agent that was listening exited because its OAuth store was slow to start")
+	}
+	if err := statusRoundTrip(filepath.Join(a.runtimeDir, "agent.sock")); err != nil {
+		t.Fatalf("the agent stopped answering while its OAuth store was starting: %v", err)
+	}
+	close(release)
+	a.closeListener()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+}
+
+func TestAnOAuthRequestWaitsForTheStoreToStartInsteadOfFailing(t *testing.T) {
+	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	release := make(chan struct{})
+	a.startOAuth = func() error { <-release; return a.oauth.Start() }
+	done := make(chan error, 1)
+	go func() { done <- a.Run() }()
+	sock := filepath.Join(a.runtimeDir, "agent.sock")
+	waitForSocket(t, sock)
+	replied := make(chan string, 1)
+	go func() {
+		conn, err := net.DialTimeout("unix", sock, 2*time.Second)
+		if err != nil {
+			replied <- err.Error()
+			return
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(9 * time.Second))
+		conn.Write([]byte(`{"op":"oauth_list"}` + "\n"))
+		buf := make([]byte, 4096)
+		n, _ := conn.Read(buf)
+		replied <- string(buf[:n])
+	}()
+	select {
+	case r := <-replied:
+		t.Fatalf("an OAuth request was answered before the store started: %s", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case r := <-replied:
+		if !strings.Contains(r, `"ok":true`) {
+			t.Fatalf("an OAuth request that waited for the store failed: %s", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an OAuth request never got its answer once the store started")
+	}
+	a.closeListener()
+	<-done
+}
+
+func TestAnOAuthRequestThatOutwaitsTheStoreIsToldItIsStillStarting(t *testing.T) {
+	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	release := make(chan struct{})
+	a.oauthWait = 200 * time.Millisecond
+	a.startOAuth = func() error { <-release; return nil }
+	done := make(chan error, 1)
+	go func() { done <- a.Run() }()
+	defer func() { close(release); a.closeListener(); <-done }()
+	sock := filepath.Join(a.runtimeDir, "agent.sock")
+	waitForSocket(t, sock)
+	conn, err := net.DialTimeout("unix", sock, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	conn.Write([]byte(`{"op":"oauth_list"}` + "\n"))
+	buf := make([]byte, 4096)
+	n, _ := conn.Read(buf)
+	if !strings.Contains(string(buf[:n]), "still starting") {
+		t.Fatalf("an OAuth request that outwaited the store was not told it is still starting: %s", buf[:n])
 	}
 }

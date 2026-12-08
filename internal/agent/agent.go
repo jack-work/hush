@@ -56,6 +56,9 @@ type Agent struct {
 	exit            func(int)
 	bind            func() (net.Listener, error)
 	drain           func() error
+	startOAuth      func() error
+	oauthReady      chan struct{}
+	oauthWait       time.Duration
 }
 
 const (
@@ -78,6 +81,14 @@ func New(id *identity.DecryptedIdentity, ttl time.Duration, runtimeDir, stateDir
 		exit:            os.Exit,
 	}
 	a.bind = a.bindSocket
+	a.oauthReady = make(chan struct{})
+	a.oauthWait = 8 * time.Second
+	a.startOAuth = func() error {
+		if a.oauth == nil {
+			return nil
+		}
+		return a.oauth.Start()
+	}
 	a.drain = func() error {
 		if a.oauth == nil {
 			return nil
@@ -128,12 +139,6 @@ func (a *Agent) Run() (result error) {
 	activated := a.activated
 	a.mu.Unlock()
 
-	if a.oauth != nil {
-		if err := a.oauth.Start(); err != nil {
-			a.log.Printf("oauth: start failed: %v", err)
-		}
-	}
-
 	if activated {
 		a.log.Printf("adopted socket-activated listener at %s", a.sockPath())
 	} else {
@@ -153,6 +158,7 @@ func (a *Agent) Run() (result error) {
 		ln.Close()
 		return nil
 	}
+	go a.loadOAuth()
 
 	a.log.Printf("agent started, pid=%d, ttl=%s, deadline=%s",
 		os.Getpid(), a.ttl, a.deadline.Format(time.RFC3339))
@@ -189,6 +195,22 @@ func (a *Agent) Run() (result error) {
 			continue
 		}
 		go a.handleConn(conn)
+	}
+}
+
+func (a *Agent) loadOAuth() {
+	defer close(a.oauthReady)
+	if err := a.startOAuth(); err != nil {
+		a.log.Printf("oauth: start failed: %v", err)
+	}
+}
+
+func (a *Agent) awaitOAuth() bool {
+	select {
+	case <-a.oauthReady:
+		return true
+	case <-time.After(a.oauthWait):
+		return false
 	}
 }
 
@@ -274,6 +296,12 @@ func (a *Agent) handleConn(conn net.Conn) {
 	var req Request
 	if err := json.NewDecoder(conn).Decode(&req); err != nil {
 		conn.Write(errResponse("invalid request: " + err.Error()))
+		return
+	}
+
+	if strings.HasPrefix(req.Op, "oauth_") && !a.awaitOAuth() {
+		conn.Write(errResponse("the credential store is still starting; try again"))
+		conn.Write([]byte("\n"))
 		return
 	}
 

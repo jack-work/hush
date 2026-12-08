@@ -16,7 +16,7 @@ func TestForeignListenerHelperProcess(t *testing.T) { peercredtest.RunHelperIfAs
 func TestEveryVerbRefusesARealForeignListenerAndSendsNothing(t *testing.T) {
 	path, want := peercredtest.StartListenerAsAnotherUser(t, "TestForeignListenerHelperProcess")
 	if want == os.Getuid() {
-		t.Skip("the listener did not end up as another user on this system")
+		t.Fatalf("the listener is uid %d, the same as ours, although it was started in a user namespace", want)
 	}
 	c := NewWithSocket(path)
 	if err := c.Ping(); !errors.Is(err, peercred.ErrForeign) {

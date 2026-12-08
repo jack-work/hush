@@ -41,17 +41,28 @@ func StartListenerAsAnotherUser(t *testing.T, helperTest string) (string, int) {
 	t.Helper()
 	unshare, err := exec.LookPath("unshare")
 	if err != nil {
-		t.Skip("unshare is not installed")
+		t.Skip("unshare (util-linux) is not installed; the foreign-user tests are proved by the host run recorded in the lane report")
+	}
+	probe := exec.Command(unshare, "--user", "--map-auto", "--setuid", "0", "--setgid", "0", "true")
+	if out, err := probe.CombinedOutput(); err != nil {
+		t.Skipf("this host cannot make a user namespace with subordinate ids (%v: %s); the foreign-user tests are proved by the host run recorded in the lane report", err, strings.TrimSpace(string(out)))
 	}
 	dir, err := os.MkdirTemp(sharedTempRoot(), "pf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	if err := os.Chmod(dir, 0o777); err != nil {
+	if err := os.Chmod(dir, 0o711); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "s")
+	sockDir := filepath.Join(dir, "sock")
+	if err := os.Mkdir(sockDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sockDir, os.ModeSticky|0o777); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(sockDir, "s")
 	bin := filepath.Join(dir, "helper.test")
 	if err := copyExecutable(os.Args[0], bin); err != nil {
 		t.Fatal(err)
@@ -60,7 +71,7 @@ func StartListenerAsAnotherUser(t *testing.T, helperTest string) (string, int) {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), helperEnv+"="+path)
 	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot start a process as another user: %v", err)
+		t.Fatalf("cannot start a process as another user although a user namespace can be made here: %v", err)
 	}
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
@@ -71,11 +82,11 @@ func StartListenerAsAnotherUser(t *testing.T, helperTest string) (string, int) {
 		}
 		select {
 		case <-exited:
-			t.Skip("a process as another user could not be started here (no subordinate ids?)")
+			t.Fatal("the process as another user exited before it listened although a user namespace can be made here")
 		default:
 		}
 	}
-	t.Skip("the process as another user never started listening")
+	t.Fatal("the process as another user never started listening")
 	return "", 0
 }
 
@@ -112,7 +123,7 @@ func hostUID(t *testing.T, pid int) int {
 	t.Helper()
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
 	if err != nil {
-		t.Skipf("cannot read the helper's user: %v", err)
+		t.Fatalf("cannot read the helper's user: %v", err)
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
@@ -125,6 +136,6 @@ func hostUID(t *testing.T, pid int) int {
 			}
 		}
 	}
-	t.Skip("the helper's user is not in /proc")
+	t.Fatal("the helper's user is not in /proc")
 	return 0
 }

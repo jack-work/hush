@@ -19,10 +19,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/jack-work/hush/config"
 	"github.com/jack-work/hush/internal/agent"
 	"github.com/jack-work/hush/internal/oauth"
 )
@@ -333,11 +333,9 @@ func (c *Client) rpc(req agent.Request) (*agent.Response, error) {
 // runtime-dir precedence used by config: HUSH_RUNTIME_DIR, then
 // XDG_RUNTIME_DIR, then the OS temp dir.
 func DefaultSocket() (string, error) {
-	if d := os.Getenv("HUSH_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "agent.sock"), nil
+	dir, tempFallback := config.ResolveRuntimeDir()
+	if err := config.CheckRuntimeSocketDir(dir, tempFallback); err != nil {
+		return "", err
 	}
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "hush", "agent.sock"), nil
-	}
-	return filepath.Join(os.TempDir(), "hush", "agent.sock"), nil
+	return filepath.Join(dir, "agent.sock"), nil
 }

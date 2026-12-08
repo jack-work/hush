@@ -15,3 +15,5 @@ func ensurePrivateRuntimeDir(dir string) error {
 	}
 	return nil
 }
+
+func checkPrivateRuntimeDir(string, int) error { return nil }

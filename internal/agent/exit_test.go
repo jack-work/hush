@@ -2,7 +2,9 @@ package agent
 
 import (
 	"net"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -185,5 +187,24 @@ func TestAnOAuthRequestThatOutwaitsTheStoreIsToldItIsStillStarting(t *testing.T)
 	n, _ := conn.Read(buf)
 	if !strings.Contains(string(buf[:n]), "still starting") {
 		t.Fatalf("an OAuth request that outwaited the store was not told it is still starting: %s", buf[:n])
+	}
+}
+
+func TestAnAgentRefusesAnOpenTempRuntimeDir(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	dir := filepath.Join(tmp, "app-hush-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := newTestAgent(t, dir, t.TempDir())
+	if err := a.Run(); err == nil || !strings.Contains(err.Error(), "mode 0755") {
+		t.Fatalf("an agent started in an open temp runtime dir: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "agent.pid")); !os.IsNotExist(err) {
+		t.Fatal("an agent took its lock in a dir it should have refused")
 	}
 }

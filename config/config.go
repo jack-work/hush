@@ -94,18 +94,44 @@ func stateDir() (string, error) {
 	return defaultStateDir()
 }
 
-func runtimeDir() (string, error) {
+func ResolveRuntimeDir() (dir string, tempFallback bool) {
 	if d := os.Getenv("HUSH_RUNTIME_DIR"); d != "" {
-		return d, nil
+		return d, false
 	}
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "hush"), nil
+		return filepath.Join(d, "hush"), false
 	}
-	d := filepath.Join(os.TempDir(), tempRuntimeName("hush"))
-	if err := ensurePrivateRuntimeDir(d); err != nil {
-		return "", err
+	return filepath.Join(os.TempDir(), tempRuntimeName("hush")), true
+}
+
+func runtimeDir() (string, error) {
+	d, tempFallback := ResolveRuntimeDir()
+	if tempFallback {
+		if err := ensurePrivateRuntimeDir(d); err != nil {
+			return "", err
+		}
 	}
 	return d, nil
+}
+
+func RequirePrivateRuntimeDir(dir string) error {
+	if filepath.Dir(filepath.Clean(dir)) == filepath.Clean(os.TempDir()) {
+		return ensurePrivateRuntimeDir(dir)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("create runtime dir: %w", err)
+	}
+	return nil
+}
+
+func CheckRuntimeSocketDir(dir string, tempFallback bool) error {
+	if !tempFallback {
+		return nil
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		return nil
+	}
+	return checkPrivateRuntimeDir(dir, os.Getuid())
 }
 
 // Dirs holds explicit directory overrides. Any non-empty field takes
@@ -260,13 +286,9 @@ func AppDirs(appName string) (Dirs, error) {
 	// Replace the trailing "hush" segment with "<appName>/hush".
 	cfgBase = filepath.Join(filepath.Dir(cfgBase), appName, "hush")
 	stateBase = filepath.Join(filepath.Dir(stateBase), appName, "hush")
-	runtime := filepath.Join(os.TempDir(), tempRuntimeName(appName+"-hush"))
-	if err := ensurePrivateRuntimeDir(runtime); err != nil {
-		return Dirs{}, err
-	}
 	return Dirs{
 		ConfigDir:  cfgBase,
 		StateDir:   stateBase,
-		RuntimeDir: runtime,
+		RuntimeDir: filepath.Join(os.TempDir(), tempRuntimeName(appName+"-hush")),
 	}, nil
 }

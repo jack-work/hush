@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/jack-work/hush/config"
 	"github.com/jack-work/hush/internal/identity"
 	"github.com/jack-work/hush/internal/oauth"
 	"github.com/jack-work/hush/internal/secrets"
@@ -113,8 +114,8 @@ func (a *Agent) Run() (result error) {
 		}
 	}()
 
-	if err := os.MkdirAll(a.runtimeDir, 0700); err != nil {
-		return fmt.Errorf("create runtime dir: %w", err)
+	if err := config.RequirePrivateRuntimeDir(a.runtimeDir); err != nil {
+		return err
 	}
 
 	if err := a.acquireLock(); err != nil {

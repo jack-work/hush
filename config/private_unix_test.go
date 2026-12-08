@@ -19,8 +19,99 @@ func TestTheTempRuntimeDirNamesTheUser(t *testing.T) {
 	if want := "app-hush-" + strconv.Itoa(os.Getuid()); filepath.Base(dirs.RuntimeDir) != want {
 		t.Fatalf("runtime dir %s, want a name ending %s", dirs.RuntimeDir, want)
 	}
-	if fi, err := os.Lstat(dirs.RuntimeDir); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("runtime dir not created private: %v", err)
+}
+
+func TestAppDirsNeitherCreatesNorRefusesTheRuntimeDir(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	dirs, err := AppDirs("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(dirs.RuntimeDir); !os.IsNotExist(err) {
+		t.Fatalf("AppDirs created the runtime dir: %v", err)
+	}
+	if err := os.Mkdir(dirs.RuntimeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dirs.RuntimeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AppDirs("app"); err != nil {
+		t.Fatalf("a read-only caller was refused: %v", err)
+	}
+}
+
+func TestTheDefaultRuntimeDirIsThePrivateTempDirWithoutXDG(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HUSH_RUNTIME_DIR", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	dir, fallback := ResolveRuntimeDir()
+	if want := filepath.Join(tmp, "hush-"+strconv.Itoa(os.Getuid())); dir != want || !fallback {
+		t.Fatalf("got %s (fallback %v), want %s (fallback true)", dir, fallback, want)
+	}
+}
+
+func TestAnEnvironmentRuntimeDirIsTheUsersChoiceAndNotChecked(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mine")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HUSH_RUNTIME_DIR", dir)
+	got, fallback := ResolveRuntimeDir()
+	if got != dir || fallback {
+		t.Fatalf("got %s (fallback %v)", got, fallback)
+	}
+	if err := CheckRuntimeSocketDir(got, fallback); err != nil {
+		t.Fatalf("an explicit runtime dir was checked: %v", err)
+	}
+}
+
+func TestOnlyAnAgentStartCreatesTheTempRuntimeDirAndRefusesAnOpenOne(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	dir := filepath.Join(tmp, "app-hush-"+strconv.Itoa(os.Getuid()))
+	if err := RequirePrivateRuntimeDir(dir); err != nil {
+		t.Fatalf("a fresh temp runtime dir was refused: %v", err)
+	}
+	if fi, err := os.Lstat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("the temp runtime dir was not created private: %v", err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequirePrivateRuntimeDir(dir); err == nil {
+		t.Fatal("an open temp runtime dir was accepted by an agent start")
+	}
+}
+
+func TestAnExplicitRuntimeDirIsCreatedButNotHeldToThePrivateRule(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "elsewhere", "run")
+	if err := RequirePrivateRuntimeDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequirePrivateRuntimeDir(dir); err != nil {
+		t.Fatalf("an explicit runtime dir was refused: %v", err)
+	}
+}
+
+func TestTheSocketDirOfTheTempFallbackIsCheckedBeforeItIsTrusted(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "run")
+	if err := CheckRuntimeSocketDir(dir, true); err != nil {
+		t.Fatalf("a dir that does not exist yet was refused: %v", err)
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckRuntimeSocketDir(dir, true); err == nil {
+		t.Fatal("an open dir was trusted")
 	}
 }
 

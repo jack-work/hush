@@ -1,0 +1,98 @@
+//go:build linux
+
+package peercredtest
+
+import (
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+const helperEnv = "HUSH_PEERCRED_FOREIGN_LISTENER"
+
+func RunHelperIfAsked(t *testing.T) {
+	path := os.Getenv(helperEnv)
+	if path == "" {
+		t.Skip("runs only as the child that listens as another user")
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		os.Exit(2)
+	}
+	if err := os.Chmod(path, 0o777); err != nil {
+		os.Exit(2)
+	}
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		c.Close()
+	}
+}
+
+func StartListenerAsAnotherUser(t *testing.T, helperTest string) string {
+	t.Helper()
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		t.Skip("unshare is not installed")
+	}
+	dir, err := os.MkdirTemp("", "pf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "s")
+	bin := filepath.Join(dir, "helper.test")
+	if err := copyExecutable(os.Args[0], bin); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(unshare, "--user", "--map-auto", "--setuid", "0", "--setgid", "0", bin, "-test.run=^"+helperTest+"$")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), helperEnv+"="+path)
+	if err := cmd.Start(); err != nil {
+		t.Skipf("cannot start a process as another user: %v", err)
+	}
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Lstat(path); err == nil {
+			return path
+		}
+		select {
+		case <-exited:
+			t.Skip("a process as another user could not be started here (no subordinate ids?)")
+		default:
+		}
+	}
+	t.Skip("the process as another user never started listening")
+	return ""
+}
+
+func copyExecutable(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(to, 0o755)
+}

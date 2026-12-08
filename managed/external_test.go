@@ -23,7 +23,12 @@ func fakeAgentIn(t *testing.T, dir string) {
 			if err != nil {
 				return
 			}
-			c.Close()
+			go func() {
+				buf := make([]byte, 4096)
+				c.Read(buf)
+				c.Write([]byte(`{"ok":true,"ttl_remaining":"1m0s"}` + "\n"))
+				c.Close()
+			}()
 		}
 	}()
 }

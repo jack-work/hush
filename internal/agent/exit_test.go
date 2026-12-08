@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -206,5 +207,39 @@ func TestAnAgentRefusesAnOpenTempRuntimeDir(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "agent.pid")); !os.IsNotExist(err) {
 		t.Fatal("an agent took its lock in a dir it should have refused")
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestAStoreLoadThatNeverReturnsIsLoggedOnce(t *testing.T) {
+	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	var logs syncBuffer
+	a.log = log.New(&logs, "", 0)
+	release := make(chan struct{})
+	a.oauthWait = 150 * time.Millisecond
+	a.startOAuth = func() error { <-release; return nil }
+	done := make(chan error, 1)
+	go func() { done <- a.Run() }()
+	defer func() { close(release); a.closeListener(); <-done }()
+	waitForSocket(t, filepath.Join(a.runtimeDir, "agent.sock"))
+	time.Sleep(600 * time.Millisecond)
+	if n := strings.Count(logs.String(), "has not finished loading"); n != 1 {
+		t.Fatalf("a store load that never returned was logged %d times, want once:\n%s", n, logs.String())
 	}
 }

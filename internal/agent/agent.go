@@ -201,6 +201,10 @@ func (a *Agent) Run() (result error) {
 
 func (a *Agent) loadOAuth() {
 	defer close(a.oauthReady)
+	slow := time.AfterFunc(a.oauthWait, func() {
+		a.log.Printf("the credential store has not finished loading after %s; OAuth requests are refused until it does", a.oauthWait)
+	})
+	defer slow.Stop()
 	if err := a.startOAuth(); err != nil {
 		a.log.Printf("oauth: start failed: %v", err)
 	}

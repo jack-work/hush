@@ -50,7 +50,18 @@ type Agent struct {
 	// startup that refused to bind must leave someone else's node
 	// exactly where it found it.
 	bound bool
+
+	startupDeadline time.Duration
+	drainCeiling    time.Duration
+	exit            func(int)
+	bind            func() (net.Listener, error)
+	drain           func() error
 }
+
+const (
+	defaultStartupDeadline = time.Minute
+	defaultDrainCeiling    = 2 * time.Minute
+)
 
 // New creates an agent from an already-decrypted identity. stateDir is used
 // for persistent state owned by the agent (currently: OAuth credentials).
@@ -61,6 +72,17 @@ func New(id *identity.DecryptedIdentity, ttl time.Duration, runtimeDir, stateDir
 		runtimeDir: runtimeDir,
 		stateDir:   stateDir,
 		log:        logger,
+
+		startupDeadline: defaultStartupDeadline,
+		drainCeiling:    defaultDrainCeiling,
+		exit:            os.Exit,
+	}
+	a.bind = a.bindSocket
+	a.drain = func() error {
+		if a.oauth == nil {
+			return nil
+		}
+		return a.oauth.Stop()
 	}
 	if rec := firstX25519Recipient(id.Identities); rec != nil {
 		a.oauth = oauth.NewManager(stateDir, id.Identities, rec, logger)
@@ -87,6 +109,11 @@ func (a *Agent) Run() (result error) {
 	if err := a.acquireLock(); err != nil {
 		return err
 	}
+	startupWatch := time.AfterFunc(a.startupDeadline, func() {
+		a.log.Printf("no listener %s after taking the lock; exiting so the lock is released", a.startupDeadline)
+		a.abandon()
+	})
+	defer startupWatch.Stop()
 
 	// Socket activation: if a service manager already bound our socket
 	// and handed us the descriptor, adopt it. Clients that triggered the
@@ -110,7 +137,7 @@ func (a *Agent) Run() (result error) {
 	if activated {
 		a.log.Printf("adopted socket-activated listener at %s", a.sockPath())
 	} else {
-		ln, err = a.bindSocket()
+		ln, err = a.bind()
 		if err != nil {
 			return err
 		}
@@ -121,6 +148,7 @@ func (a *Agent) Run() (result error) {
 	a.listener = ln
 	closing := a.closing
 	a.mu.Unlock()
+	startupWatch.Stop()
 	if closing {
 		ln.Close()
 		return nil
@@ -463,11 +491,20 @@ func (a *Agent) handleShutdown() []byte {
 	return okResponse(Response{})
 }
 
-func (a *Agent) shutdown() error {
-	var drainErr error
-	if a.oauth != nil {
-		drainErr = a.oauth.Stop()
+func (a *Agent) abandon() {
+	if a.isBound() && !socketIsListening(a.sockPath()) {
+		os.Remove(a.sockPath())
 	}
+	a.exit(1)
+}
+
+func (a *Agent) shutdown() error {
+	drainWatch := time.AfterFunc(a.drainCeiling, func() {
+		a.log.Printf("shutdown did not finish in %s; exiting so the lock is released", a.drainCeiling)
+		a.abandon()
+	})
+	defer drainWatch.Stop()
+	drainErr := a.drain()
 	a.log.Printf("zeroing identity")
 	a.id.Zero()
 

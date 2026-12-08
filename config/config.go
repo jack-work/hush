@@ -101,9 +101,9 @@ func runtimeDir() (string, error) {
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
 		return filepath.Join(d, "hush"), nil
 	}
-	d := filepath.Join(os.TempDir(), "hush")
-	if err := os.MkdirAll(d, 0700); err != nil {
-		return "", fmt.Errorf("create runtime dir: %w", err)
+	d := filepath.Join(os.TempDir(), tempRuntimeName("hush"))
+	if err := ensurePrivateRuntimeDir(d); err != nil {
+		return "", err
 	}
 	return d, nil
 }
@@ -260,9 +260,13 @@ func AppDirs(appName string) (Dirs, error) {
 	// Replace the trailing "hush" segment with "<appName>/hush".
 	cfgBase = filepath.Join(filepath.Dir(cfgBase), appName, "hush")
 	stateBase = filepath.Join(filepath.Dir(stateBase), appName, "hush")
+	runtime := filepath.Join(os.TempDir(), tempRuntimeName(appName+"-hush"))
+	if err := ensurePrivateRuntimeDir(runtime); err != nil {
+		return Dirs{}, err
+	}
 	return Dirs{
 		ConfigDir:  cfgBase,
 		StateDir:   stateBase,
-		RuntimeDir: filepath.Join(os.TempDir(), appName+"-hush"),
+		RuntimeDir: runtime,
 	}, nil
 }

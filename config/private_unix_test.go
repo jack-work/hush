@@ -63,7 +63,7 @@ func TestAnEnvironmentRuntimeDirIsTheUsersChoiceAndNotChecked(t *testing.T) {
 	if got != dir || fallback {
 		t.Fatalf("got %s (fallback %v)", got, fallback)
 	}
-	if err := CheckRuntimeSocketDir(got, fallback); err != nil {
+	if err := CheckRuntimeDir(got); err != nil {
 		t.Fatalf("an explicit runtime dir was checked: %v", err)
 	}
 }
@@ -100,8 +100,10 @@ func TestAnExplicitRuntimeDirIsCreatedButNotHeldToThePrivateRule(t *testing.T) {
 }
 
 func TestTheSocketDirOfTheTempFallbackIsCheckedBeforeItIsTrusted(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "run")
-	if err := CheckRuntimeSocketDir(dir, true); err != nil {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	dir := filepath.Join(tmp, "app-hush-"+strconv.Itoa(os.Getuid()))
+	if err := CheckRuntimeDir(dir); err != nil {
 		t.Fatalf("a dir that does not exist yet was refused: %v", err)
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -110,8 +112,28 @@ func TestTheSocketDirOfTheTempFallbackIsCheckedBeforeItIsTrusted(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckRuntimeSocketDir(dir, true); err == nil {
+	if err := CheckRuntimeDir(dir); err == nil {
 		t.Fatal("an open dir was trusted")
+	}
+}
+
+func TestTheClientAndTheAgentJudgeTheSameDirsTheSameWay(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HUSH_RUNTIME_DIR", filepath.Join(tmp, "chosen"))
+	dir, _ := ResolveRuntimeDir()
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	clientErr, agentErr := CheckRuntimeDir(dir), RequirePrivateRuntimeDir(dir)
+	if (clientErr == nil) != (agentErr == nil) {
+		t.Fatalf("the client says %v and the agent says %v about the same dir", clientErr, agentErr)
+	}
+	if clientErr == nil {
+		t.Fatal("an open dir directly under the temp dir was trusted through HUSH_RUNTIME_DIR")
 	}
 }
 

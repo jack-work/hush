@@ -114,8 +114,12 @@ func runtimeDir() (string, error) {
 	return d, nil
 }
 
+func requiresPrivateRuntimeDir(dir string) bool {
+	return filepath.Dir(filepath.Clean(dir)) == filepath.Clean(os.TempDir())
+}
+
 func RequirePrivateRuntimeDir(dir string) error {
-	if filepath.Dir(filepath.Clean(dir)) == filepath.Clean(os.TempDir()) {
+	if requiresPrivateRuntimeDir(dir) {
 		return ensurePrivateRuntimeDir(dir)
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -124,8 +128,8 @@ func RequirePrivateRuntimeDir(dir string) error {
 	return nil
 }
 
-func CheckRuntimeSocketDir(dir string, tempFallback bool) error {
-	if !tempFallback {
+func CheckRuntimeDir(dir string) error {
+	if !requiresPrivateRuntimeDir(dir) {
 		return nil
 	}
 	if _, err := os.Lstat(dir); err != nil {

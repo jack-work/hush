@@ -333,8 +333,8 @@ func (c *Client) rpc(req agent.Request) (*agent.Response, error) {
 // runtime-dir precedence used by config: HUSH_RUNTIME_DIR, then
 // XDG_RUNTIME_DIR, then the OS temp dir.
 func DefaultSocket() (string, error) {
-	dir, tempFallback := config.ResolveRuntimeDir()
-	if err := config.CheckRuntimeSocketDir(dir, tempFallback); err != nil {
+	dir, _ := config.ResolveRuntimeDir()
+	if err := config.CheckRuntimeDir(dir); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "agent.sock"), nil

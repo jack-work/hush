@@ -45,3 +45,53 @@ func TestAnExternalAgentInAnOpenTempRuntimeDirIsNotTrusted(t *testing.T) {
 		t.Fatal("an agent answering in a directory others can use was taken for the user's own")
 	}
 }
+
+func TestAnEmbeddedClientRefusesAnOpenTempRuntimeDirBeforeItPings(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "hm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
+	dir := filepath.Join(tmp, "probe-hush-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	fakeAgentIn(t, dir)
+	if _, err := New(Options{AppName: "probe"}); err == nil {
+		t.Fatal("an embedded client was built on a directory others can write")
+	}
+}
+
+func TestAnEmbeddedStartRechecksTheDirBeforeItPings(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "hm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
+	dir := filepath.Join(tmp, "probe-hush-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Options{AppName: "probe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	fakeAgentIn(t, dir)
+	if err := h.EnsureReady(); err == nil {
+		t.Fatal("a start pinged an agent in a directory made open after the client was built")
+	}
+}

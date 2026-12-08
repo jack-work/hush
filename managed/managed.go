@@ -398,6 +398,9 @@ func (h *Hush) setupEmbedded() error {
 		cfg.Unlock.Keyring.Service = h.opts.AppName
 	}
 
+	if err := config.CheckRuntimeDir(cfg.RuntimeDir); err != nil {
+		return err
+	}
 	sockPath := filepath.Join(cfg.RuntimeDir, "agent.sock")
 	h.cfg = cfg
 	h.client = client.NewWithSocket(sockPath)
@@ -406,6 +409,11 @@ func (h *Hush) setupEmbedded() error {
 }
 
 func (h *Hush) ensureAgent() error {
+	if h.mode == ModeEmbedded {
+		if err := config.CheckRuntimeDir(h.cfg.RuntimeDir); err != nil {
+			return err
+		}
+	}
 	// Already running?
 	if h.client.Ping() == nil {
 		return nil

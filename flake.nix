@@ -16,6 +16,11 @@
       forAllSystems = f: nixpkgs.lib.genAttrs supportedSystems (system: f {
         pkgs = nixpkgs.legacyPackages.${system};
       });
+      packagesAsChecks =
+        pkgs:
+        nixpkgs.lib.mapAttrs' (name: nixpkgs.lib.nameValuePair "pkg-${name}") (
+          removeAttrs self.packages.${pkgs.stdenv.hostPlatform.system} [ "default" ]
+        );
     in
     {
       overlays.default = final: prev: {
@@ -126,7 +131,7 @@
 
       checks.x86_64-linux = let
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
-      in {
+      in packagesAsChecks pkgs // {
         cred-vm = import ./nix/cred-test.nix { inherit pkgs self; };
         cred-no-container = import ./nix/cred-no-container.nix { inherit pkgs self nixpkgs; };
         cred-config-parse = import ./nix/cred-config-parse.nix { inherit pkgs self nixpkgs; };

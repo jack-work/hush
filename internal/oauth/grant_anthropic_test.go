@@ -162,7 +162,10 @@ func TestAnthropicTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) {
 		permanent bool
 	}{
 		{400, `{"error":"invalid_grant","error_description":"TOKEN_CANARY refresh-seed"}`, true},
-		{401, `<html>TOKEN_CANARY</html>`, true},
+		{401, `<html>TOKEN_CANARY</html>`, false},
+		{403, `<html>TOKEN_CANARY</html>`, false},
+		{401, `{"error":"invalid_client","error_description":"TOKEN_CANARY"}`, true},
+		{429, `{"error":{"type":"rate_limit_error","message":"TOKEN_CANARY"}}`, false},
 		{429, `{"error":"rate_limit_error","error_description":"TOKEN_CANARY"}`, false},
 		{503, `TOKEN_CANARY`, false},
 		{400, `{"error":"temporarily_unavailable","error_description":"TOKEN_CANARY"}`, false},

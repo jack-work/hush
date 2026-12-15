@@ -27,10 +27,12 @@ func (p plaintextTokens) transientLatch() (class string, ok bool) {
 		return "", false
 	}
 	status, code, network := p.reloginStatus, p.reloginCode, false
+	classify := refusalClass
 	if status == 0 && code == "" {
 		status, code, network = legacyReasonFacts(p.relogin)
+		classify = busyClass
 	}
-	if class := refusalClass(status, code); class != "" {
+	if class := classify(status, code); class != "" {
 		return class, true
 	}
 	if network {

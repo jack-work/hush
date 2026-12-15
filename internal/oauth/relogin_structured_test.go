@@ -15,7 +15,7 @@ func TestTerminalLatchRecordsStatusAndCodeBesideTheReason(t *testing.T) {
 	}{
 		{"invalid_grant", reply{400, nil, `{"error":"invalid_grant","error_description":"gone"}`}, 400, "invalid_grant"},
 		{"invalid_client", reply{401, nil, `{"error":"invalid_client"}`}, 401, "invalid_client"},
-		{"html refusal", reply{403, nil, "<html>"}, 403, ""},
+		{"forbidden with an oauth error", reply{403, nil, `{"error":"access_denied"}`}, 403, "access_denied"},
 	}
 	for kind, grant := range grantKinds {
 		for _, c := range cases {

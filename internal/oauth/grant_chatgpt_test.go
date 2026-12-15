@@ -130,7 +130,13 @@ func TestChatGPTRefusalsAreClassifiedByStatusAndCode(t *testing.T) {
 		permanent bool
 	}{
 		{400, `{"error":"invalid_grant"}`, true},
-		{401, `<html>TOKEN_CANARY</html>`, true},
+		{401, `<html>TOKEN_CANARY</html>`, false},
+		{401, `{"error":"invalid_client"}`, true},
+		{401, `{"error":{"message":"TOKEN_CANARY","type":"invalid_request_error","code":"refresh_token_expired"}}`, true},
+		{401, `{"error":{"code":"refresh_token_reused"}}`, true},
+		{401, `{"error":{"code":"refresh_token_invalidated"}}`, true},
+		{400, `{"error":{"code":"refresh_token_expired"}}`, true},
+		{400, `{"error":{"code":"refresh_token_reused"}}`, true},
 		{429, `{"error":"rate_limit_exceeded"}`, false},
 		{503, `TOKEN_CANARY`, false},
 		{400, `{"error":"temporarily_unavailable"}`, false},

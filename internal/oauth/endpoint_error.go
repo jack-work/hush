@@ -21,12 +21,42 @@ var (
 
 func endpointErrorCode(body []byte) string {
 	var e struct {
-		Error string `json:"error"`
+		Error json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(body, &e) != nil || !errorCodeRE.MatchString(e.Error) {
+	if json.Unmarshal(body, &e) != nil || len(e.Error) == 0 {
 		return ""
 	}
-	return e.Error
+	var flat string
+	if json.Unmarshal(e.Error, &flat) == nil {
+		return validCode(flat)
+	}
+	var nested struct {
+		Code string `json:"code"`
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(e.Error, &nested) != nil {
+		return ""
+	}
+	if code := validCode(nested.Code); code != "" {
+		return code
+	}
+	if refusingTypes[nested.Type] || isBackOffCode(nested.Type) {
+		return nested.Type
+	}
+	return ""
+}
+
+var refusingTypes = map[string]bool{
+	"authentication_error":  true,
+	"invalid_request_error": true,
+	"permission_error":      true,
+}
+
+func validCode(code string) string {
+	if !errorCodeRE.MatchString(code) {
+		return ""
+	}
+	return code
 }
 
 func EndpointDetail(body []byte, secrets ...string) string {

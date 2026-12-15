@@ -36,6 +36,9 @@ func withClientSecret(form url.Values, path string) error {
 func googleRefusal(status int, header http.Header, raw []byte) error {
 	class := classifyRefusal(status, header, raw)
 	if errors.Is(class, ErrRefreshTransient) {
+		if busyClass(status, endpointErrorCode(raw)) == "" {
+			return fmt.Errorf("%w: not answered by Google's authorization server (HTTP %d)", class, status)
+		}
 		return fmt.Errorf("%w: Google token service busy (HTTP %d)", class, status)
 	}
 	var e struct {

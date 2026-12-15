@@ -95,6 +95,21 @@ func refusalTransient(status int, code string) bool {
 }
 
 func refusalClass(status int, code string) string {
+	if class := busyClass(status, code); class != "" {
+		return class
+	}
+	switch {
+	case status == http.StatusRequestTimeout || status == http.StatusTooEarly:
+		return strconv.Itoa(status)
+	case status >= 300 && status < 400:
+		return "redirect"
+	case status >= 400 && code == "":
+		return "no oauth error"
+	}
+	return ""
+}
+
+func busyClass(status int, code string) string {
 	switch {
 	case status == http.StatusTooManyRequests:
 		return "429"
@@ -107,7 +122,11 @@ func refusalClass(status int, code string) string {
 }
 
 func isBackOffCode(code string) bool {
-	return code == "temporarily_unavailable" || code == "slow_down"
+	switch code {
+	case "temporarily_unavailable", "slow_down", "rate_limit_error", "overloaded_error", "api_error":
+		return true
+	}
+	return false
 }
 
 type refusal struct {

@@ -73,8 +73,12 @@ func TestARefusalNeverCarriesTheTokenEndpointBody(t *testing.T) {
 			m.httpClient = clientOver(echoDoer{status: 400, body: body})
 
 			_, _, err := m.RefreshFull(testCfg.Name)
-			if !errors.Is(err, ErrRefreshPermanent) {
-				t.Fatalf("err = %v, want ErrRefreshPermanent", err)
+			want := ErrRefreshPermanent
+			if endpointErrorCode([]byte(body)) == "" {
+				want = ErrRefreshTransient
+			}
+			if !errors.Is(err, want) {
+				t.Fatalf("err = %v, want %v", err, want)
 			}
 			assertNoToken(t, "error", err.Error())
 			assertNoToken(t, "log", logs.String())

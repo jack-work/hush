@@ -187,7 +187,7 @@ func TestAntigravityTokenFailuresAreClassifiedAndNeverEchoSecrets(t *testing.T) 
 		{400, `{"error":"invalid_request","error_description":"client_secret is missing."}`, true, true},
 		{401, `{"error":"invalid_client","error_description":"client_secret is missing. TOKEN_CANARY"}`, true, true},
 		{401, `{"error":"invalid_client","error_description":"The OAuth client was not found."}`, true, false},
-		{401, `<html>TOKEN_CANARY</html>`, true, false},
+		{401, `<html>TOKEN_CANARY</html>`, false, false},
 		{400, `{"error":"TOKEN_CANARY_LOOKING_CODE","error_description":"x"}`, true, false},
 		{429, `{"error":"rate_limit_exceeded","error_description":"TOKEN_CANARY"}`, false, false},
 		{503, `TOKEN_CANARY`, false, false},
@@ -277,6 +277,25 @@ func TestTokenRequestsRefuseADoerWhoseRedirectsTheyCannotRefuse(t *testing.T) {
 		doer := &unreachableDoer{}
 		if _, err := mint(doer); err == nil || !errors.Is(err, ErrRefreshTransient) || doer.calls != 0 {
 			t.Fatalf("%s: a doer that may follow redirects was used: calls %d err %v", name, doer.calls, err)
+		}
+	}
+}
+
+func TestAntigravityTransientRefusalsSayWhoAnswered(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{429, `{"error":"rate_limit_exceeded"}`, "Google token service busy (HTTP 429)"},
+		{503, `busy`, "Google token service busy (HTTP 503)"},
+		{400, `{"error":"slow_down"}`, "Google token service busy (HTTP 400)"},
+		{401, `<html>TOKEN_CANARY</html>`, "not answered by Google's authorization server (HTTP 401)"},
+		{307, ``, "not answered by Google's authorization server (HTTP 307)"},
+	} {
+		_, err := grants[GrantAntigravity].Mint(context.Background(), fakeDoer{status: tc.status, body: tc.body}.client(), antigravityConfig(), "1//refresh-seed")
+		if err == nil || !errors.Is(err, ErrRefreshTransient) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%d: err %v, want transient %q", tc.status, err, tc.want)
 		}
 	}
 }

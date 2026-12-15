@@ -402,7 +402,9 @@ let
         set allow6 { type ipv6_addr; }
         chain out {
           type filter hook output priority 0; policy accept;
-          meta skuid != ${toString cfg.uid} accept
+          meta skuid ${toString cfg.uid} jump fenced
+        }
+        chain fenced {
           ct state established,related accept
           ${lib.concatMapStrings (r: ''
             ${if lib.hasInfix ":" r then "ip6" else "ip"} daddr ${r} meta l4proto { tcp, udp } th dport 53 accept

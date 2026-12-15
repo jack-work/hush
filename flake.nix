@@ -133,6 +133,7 @@
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       in packagesAsChecks pkgs // {
         cred-vm = import ./nix/cred-test.nix { inherit pkgs self; };
+        fence-vm = import ./nix/fence-test.nix { inherit pkgs self; };
         cred-no-container = import ./nix/cred-no-container.nix { inherit pkgs self nixpkgs; };
         cred-config-parse = import ./nix/cred-config-parse.nix { inherit pkgs self nixpkgs; };
         cred-rename-vm = import ./nix/cred-rename-test.nix { inherit pkgs self; };

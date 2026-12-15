@@ -395,13 +395,16 @@ let
     egressHosts = lib.unique (lib.filter (h: h != null) (map hostOf egressUrls));
 
     fence = pkgs.writeText "${L.fence}.nft" ''
-      table inet ${L.table}
-      delete table inet ${L.table}
       table inet ${L.table} {
         set allow4 { type ipv4_addr; }
         set allow6 { type ipv6_addr; }
+        chain out { type filter hook output priority 0; policy accept; }
+        chain fenced { }
+      }
+      flush chain inet ${L.table} out
+      flush chain inet ${L.table} fenced
+      table inet ${L.table} {
         chain out {
-          type filter hook output priority 0; policy accept;
           meta skuid ${toString cfg.uid} jump fenced
         }
         chain fenced {
@@ -502,10 +505,12 @@ let
       description = "the ${L.service} egress fence: uid ${toString cfg.uid} reaches DNS and resolved token endpoints only";
       wantedBy = [ "multi-user.target" ];
       before = [ "${L.service}.service" "dnsmasq.service" ];
+      reloadIfChanged = true;
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${pkgs.nftables}/bin/nft -f ${fence}";
+        ExecReload = "${pkgs.nftables}/bin/nft -f ${fence}";
         ExecStop = "${pkgs.nftables}/bin/nft delete table inet ${L.table}";
       };
     };

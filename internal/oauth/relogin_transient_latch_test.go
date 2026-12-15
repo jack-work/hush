@@ -76,12 +76,11 @@ func latchCredential(t *testing.T, grant string, mode os.FileMode, latch plainte
 	}
 	writer := newTestManager(t, lc.dir, lc.key)
 	lc.state = plaintextTokens{
-		access:      latchedAccess,
-		refresh:     latchedRefresh,
-		prevRefresh: latchedPrev,
-		metadata:    map[string]string{"api_base": "https://api.example.test"},
-		issuedAt:    time.UnixMilli(1_700_000_000_000),
-		expiresAt:   time.UnixMilli(1_700_000_600_000),
+		access:    latchedAccess,
+		refresh:   latchedRefresh,
+		metadata:  map[string]string{"api_base": "https://api.example.test"},
+		issuedAt:  time.UnixMilli(1_700_000_000_000),
+		expiresAt: time.UnixMilli(1_700_000_600_000),
 	}
 	lc.state.relogin, lc.state.reloginStatus, lc.state.reloginCode = latch.relogin, latch.reloginStatus, latch.reloginCode
 	if err := writer.saveFile(lc.cfg, lc.state); err != nil {
@@ -126,8 +125,8 @@ func (lc *latchedCredential) bytes(t *testing.T) []byte {
 
 func (lc *latchedCredential) wantTokensKept(t *testing.T, got plaintextTokens) {
 	t.Helper()
-	if got.access != latchedAccess || got.refresh != latchedRefresh || got.prevRefresh != latchedPrev {
-		t.Fatalf("token pair changed: %q %q %q", got.access, got.refresh, got.prevRefresh)
+	if got.access != latchedAccess || got.refresh != latchedRefresh {
+		t.Fatalf("token pair changed: %q %q", got.access, got.refresh)
 	}
 	if !got.issuedAt.Equal(lc.state.issuedAt) || !got.expiresAt.Equal(lc.state.expiresAt) {
 		t.Fatalf("lifetime changed: %v %v", got.issuedAt, got.expiresAt)

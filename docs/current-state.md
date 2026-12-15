@@ -194,7 +194,7 @@ same module under the old names and is refused alongside `services.hush`; see
 |---|---|
 | `<config dir>/identity.age`, `.pub` | the passphrase-wrapped age identity and its public key |
 | `<config dir>/commands/<name>/` | `command.sh`, `command.toml`, `secrets.toml` (`key = "AGE-ENC[...]"`); dir 0700, files 0600 |
-| `<state dir>/oauth/<name>.toml` | sealed access and refresh tokens, the predecessor refresh token, `grant`, URLs, client, scopes, `issued_at`, `expires_at`, plaintext `metadata`, relogin fields; 0600, written by rename (`internal/oauth/persist.go`) |
+| `<state dir>/oauth/<name>.toml` | sealed access and refresh tokens, `grant`, URLs, client, scopes, `issued_at`, `expires_at`, plaintext `metadata`, relogin fields; 0600, written by rename (`internal/oauth/persist.go`) |
 | `<state dir>/agent.log` | the detached agent's stderr, 0600, rolls at 1 MiB |
 | `/var/lib/hush/oauth/<instance>.toml` | the minter's token files, same format, sealed to `recipient` |
 | `/var/lib/hush/.credential-owner.lock` | single-owner flock: two minters on one refresh chain strand it |

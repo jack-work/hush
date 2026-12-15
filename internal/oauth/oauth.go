@@ -101,12 +101,6 @@ type plaintextTokens struct {
 	// re-minted with it, so it can never describe a token that is gone.
 	metadata map[string]string
 
-	// prevRefresh is the refresh token this one replaced. Providers that
-	// rotate on every refresh (Authelia) leave no way to recover if the new
-	// token is lost between the HTTP response and the disk write, so we keep
-	// the immediate predecessor as a one-step fallback.
-	prevRefresh string
-
 	issuedAt  time.Time
 	expiresAt time.Time
 
@@ -117,18 +111,17 @@ type plaintextTokens struct {
 
 // newTokenState builds the cached state for a freshly minted token pair.
 // The single place where lifetime arithmetic happens.
-func newTokenState(tok Tokens, prevRefresh string, now time.Time) plaintextTokens {
+func newTokenState(tok Tokens, now time.Time) plaintextTokens {
 	lifetime := time.Duration(tok.ExpiresIn) * time.Second
 	if lifetime <= 0 {
 		lifetime = defaultLifetime
 	}
 	return plaintextTokens{
-		access:      tok.AccessToken,
-		refresh:     tok.RefreshToken,
-		metadata:    cloneMeta(tok.Metadata),
-		prevRefresh: prevRefresh,
-		issuedAt:    now,
-		expiresAt:   now.Add(lifetime),
+		access:    tok.AccessToken,
+		refresh:   tok.RefreshToken,
+		metadata:  cloneMeta(tok.Metadata),
+		issuedAt:  now,
+		expiresAt: now.Add(lifetime),
 	}
 }
 
@@ -341,7 +334,7 @@ func (m *Manager) Register(cfg Config, tok Tokens) error {
 		tok = minted
 	}
 
-	state := newTokenState(tok, "", time.Now())
+	state := newTokenState(tok, time.Now())
 
 	if err := m.saveFile(cfg, state); err != nil {
 		return err

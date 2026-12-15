@@ -26,12 +26,8 @@ type tomlForm struct {
 	Grant        string `toml:"grant,omitempty"`
 	AccessToken  string `toml:"access_token"`
 	RefreshToken string `toml:"refresh_token"`
-	// RefreshTokenPrev is the predecessor of RefreshToken, kept so a
-	// rotation lost between the token response and this file can be
-	// retried once instead of forcing a full re-login.
-	RefreshTokenPrev string `toml:"refresh_token_prev,omitempty"`
-	IssuedAt         int64  `toml:"issued_at,omitempty"`
-	ExpiresAt        int64  `toml:"expires_at"`
+	IssuedAt     int64  `toml:"issued_at,omitempty"`
+	ExpiresAt    int64  `toml:"expires_at"`
 	// Metadata is minted with the access token and is NOT secret (an API
 	// host, say). Plaintext so it can be read without unlocking, and
 	// rewritten on every mint so it can never outlive its token.
@@ -74,14 +70,6 @@ func (m *Manager) loadFile(path string) (Config, plaintextTokens, bool, error) {
 	if err != nil {
 		return Config{}, plaintextTokens{}, false, fmt.Errorf("decrypt refresh_token: %w", err)
 	}
-	var prevRefresh string
-	if raw.RefreshTokenPrev != "" {
-		// A predecessor we cannot decrypt is not worth failing the load
-		// over; it is only a fallback.
-		if v, err := secrets.DecryptValue(raw.RefreshTokenPrev, m.identities); err == nil {
-			prevRefresh = v
-		}
-	}
 
 	name := stripTOMLExt(filepath.Base(path))
 	cfg := Config{
@@ -94,18 +82,17 @@ func (m *Manager) loadFile(path string) (Config, plaintextTokens, bool, error) {
 		Grant:        raw.Grant,
 	}
 	tok := plaintextTokens{
-		access:      access,
-		refresh:     refresh,
-		metadata:    raw.Metadata,
-		prevRefresh: prevRefresh,
-		expiresAt:   time.UnixMilli(raw.ExpiresAt),
-		relogin:     scrubReason(raw.Relogin, access, refresh, prevRefresh),
+		access:    access,
+		refresh:   refresh,
+		metadata:  raw.Metadata,
+		expiresAt: time.UnixMilli(raw.ExpiresAt),
+		relogin:   scrubReason(raw.Relogin, access, refresh),
 	}
 	if tok.relogin != "" {
 		if raw.ReloginStatus != nil {
 			tok.reloginStatus = storedStatus(*raw.ReloginStatus)
 		}
-		tok.reloginCode = storedCode(raw.ReloginCode, access, refresh, prevRefresh)
+		tok.reloginCode = storedCode(raw.ReloginCode, access, refresh)
 	}
 	if raw.IssuedAt != 0 {
 		tok.issuedAt = time.UnixMilli(raw.IssuedAt)
@@ -141,27 +128,19 @@ func (m *Manager) writeFile(cfg Config, tok plaintextTokens, mode os.FileMode) (
 	if err != nil {
 		return fmt.Errorf("encrypt refresh_token: %w", err)
 	}
-	var encPrevRefresh string
-	if tok.prevRefresh != "" {
-		encPrevRefresh, err = secrets.EncryptValue(tok.prevRefresh, m.recipient)
-		if err != nil {
-			return fmt.Errorf("encrypt refresh_token_prev: %w", err)
-		}
-	}
 
 	form := tomlForm{
-		AuthorizeURL:     cfg.AuthorizeURL,
-		TokenURL:         cfg.TokenURL,
-		RedirectURI:      cfg.RedirectURI,
-		ClientID:         cfg.ClientID,
-		Scopes:           cfg.Scopes,
-		Grant:            cfg.Grant,
-		Metadata:         tok.metadata,
-		AccessToken:      encAccess,
-		RefreshToken:     encRefresh,
-		RefreshTokenPrev: encPrevRefresh,
-		ExpiresAt:        tok.expiresAt.UnixMilli(),
-		Relogin:          tok.relogin,
+		AuthorizeURL: cfg.AuthorizeURL,
+		TokenURL:     cfg.TokenURL,
+		RedirectURI:  cfg.RedirectURI,
+		ClientID:     cfg.ClientID,
+		Scopes:       cfg.Scopes,
+		Grant:        cfg.Grant,
+		Metadata:     tok.metadata,
+		AccessToken:  encAccess,
+		RefreshToken: encRefresh,
+		ExpiresAt:    tok.expiresAt.UnixMilli(),
+		Relogin:      tok.relogin,
 	}
 	if tok.relogin != "" {
 		if tok.reloginStatus != 0 {

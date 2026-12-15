@@ -132,30 +132,12 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 			m.finish(op, st, disk.access, nil)
 			return disk.access, nil
 		}
-		// Otherwise our token may be one rotation ahead of what the
-		// provider knows: a response we received but never persisted.
-		// The predecessor is the only other candidate — try it once.
-		if prev := previousRefresh(cur); prev != "" {
-			m.logger.Printf("oauth: %s refresh rejected; retrying with the previous refresh token", st.cfg.Name)
-			prevTok, prevErr := m.mint(st, prev)
-			if prevErr == nil {
-				tok, err = prevTok, nil
-			} else if m.closing() {
-				if !errors.Is(prevErr, ErrStopped) {
-					m.uncertain()
-				}
-				m.finish(op, st, "", ErrStopped)
-				return "", ErrStopped
-			}
+		if m.closing() {
+			m.uncertain()
+			m.finish(op, st, "", ErrStopped)
+			return "", ErrStopped
 		}
-		if errors.Is(err, ErrRefreshPermanent) {
-			if m.closing() {
-				m.uncertain()
-				m.finish(op, st, "", ErrStopped)
-				return "", ErrStopped
-			}
-			err = m.latchRelogin(st, cur, err)
-		}
+		err = m.latchRelogin(st, cur, err)
 	}
 
 	if p, ok := PinnedProvider(st.cfg.Grant); err == nil && ok && p.AccountBound() && cur != nil && tok.Metadata["account_id"] != cur.metadata["account_id"] {
@@ -163,7 +145,7 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 		err = m.latchRelogin(st, cur, fmt.Errorf("%w: %s account changed; sign in again", ErrRefreshPermanent, p.Label))
 	}
 	if err == nil {
-		newTok := newTokenState(tok, currentRefresh(cur), time.Now())
+		newTok := newTokenState(tok, time.Now())
 		// Persist first; only update memory if the write succeeded so a
 		// crash mid-refresh can't lose the new refresh token.
 		if perr := m.saveFile(st.cfg, newTok); perr != nil {
@@ -280,19 +262,11 @@ func reloginCommand(cfg Config) string {
 	return "hush oauth register " + cfg.Name
 }
 
-// currentRefresh and previousRefresh read a possibly-nil cached state.
 func currentRefresh(p *plaintextTokens) string {
 	if p == nil {
 		return ""
 	}
 	return p.refresh
-}
-
-func previousRefresh(p *plaintextTokens) string {
-	if p == nil {
-		return ""
-	}
-	return p.prevRefresh
 }
 
 // newerOnDisk loads the persisted tokens for st and reports whether they
@@ -315,5 +289,5 @@ func tokenSecrets(t *plaintextTokens) []string {
 	if t == nil {
 		return nil
 	}
-	return []string{t.access, t.refresh, t.prevRefresh}
+	return []string{t.access, t.refresh}
 }

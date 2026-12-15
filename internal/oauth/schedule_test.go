@@ -15,7 +15,7 @@ import (
 // device-code re-login.
 func TestProactiveWaitShortLivedToken(t *testing.T) {
 	now := time.Now()
-	p := newTokenState(Tokens{AccessToken: "A", RefreshToken: "R", ExpiresIn: 600}, "", now)
+	p := newTokenState(Tokens{AccessToken: "A", RefreshToken: "R", ExpiresIn: 600}, now)
 
 	got := proactiveWait(p, now)
 	if want := 7 * time.Minute; got != want {
@@ -36,17 +36,17 @@ func TestProactiveWaitClampsAndDefaults(t *testing.T) {
 	}{
 		{
 			name: "long-lived token capped so failures surface early",
-			tok:  newTokenState(Tokens{ExpiresIn: int((30 * 24 * time.Hour).Seconds())}, "", now),
+			tok:  newTokenState(Tokens{ExpiresIn: int((30 * 24 * time.Hour).Seconds())}, now),
 			want: maxRefreshInterval,
 		},
 		{
 			name: "missing expires_in falls back to the default lifetime",
-			tok:  newTokenState(Tokens{ExpiresIn: 0}, "", now),
+			tok:  newTokenState(Tokens{ExpiresIn: 0}, now),
 			want: time.Duration(float64(defaultLifetime) * refreshFraction),
 		},
 		{
 			name: "negative expires_in cannot spin the loop",
-			tok:  newTokenState(Tokens{ExpiresIn: -1}, "", now),
+			tok:  newTokenState(Tokens{ExpiresIn: -1}, now),
 			want: time.Duration(float64(defaultLifetime) * refreshFraction),
 		},
 		{
@@ -74,7 +74,7 @@ func TestProactiveWaitClampsAndDefaults(t *testing.T) {
 // that matter: refreshes per day against Authelia's 10-minute tokens.
 func TestRefreshRateOverADay(t *testing.T) {
 	now := time.Now()
-	p := newTokenState(Tokens{ExpiresIn: 600}, "", now)
+	p := newTokenState(Tokens{ExpiresIn: 600}, now)
 
 	perDay := int(24 * time.Hour / proactiveWait(p, now))
 	if perDay > 250 {

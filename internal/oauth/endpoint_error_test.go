@@ -42,10 +42,6 @@ func registerLeaky(t *testing.T, m *Manager) {
 	if err := m.Register(testCfg, Tokens{AccessToken: leakAccess, RefreshToken: leakRefresh, ExpiresIn: 600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	st := m.lookup(testCfg.Name)
-	withPrev := *st.tokens.Load()
-	withPrev.prevRefresh = leakPrev
-	st.tokens.Store(&withPrev)
 }
 
 func assertNoToken(t *testing.T, where, s string) {

@@ -18,10 +18,6 @@ func deadGrant(t *testing.T) (*Manager, *tokenAwareDoer, string, *age.X25519Iden
 	if err := m.Register(testCfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	st := m.lookup(testCfg.Name)
-	withPrev := *st.tokens.Load()
-	withPrev.prevRefresh = "R0"
-	st.tokens.Store(&withPrev)
 	doer := &tokenAwareDoer{accept: map[string]string{}}
 	m.httpClient = clientOver(doer)
 	return m, doer, dir, key

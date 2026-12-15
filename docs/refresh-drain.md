@@ -14,7 +14,7 @@ Admission and positive WaitGroup registration occur together under one lifecycle
 
 An admitted refresh that fully decodes and validates a successful response still syncs its temporary file, renames it, syncs the directory and only then publishes the new tuple. A concurrently cancelled context does not discard that complete successor. Stop cannot return until that commit or failure is resolved. Persistence failures never publish the successor and make the shutdown outcome uncertain. All three durable commit stages have independent fake failure tests.
 
-Lost, partial or failed responses during shutdown return the distinct stopped API error. They do not try the previous refresh token, perform a second mint, or manufacture a permanent/relogin latch. They make the drain outcome uncertain because cancellation cannot prove what the provider did. An intentionally rejected account-mismatched successor also retains uncertainty rather than claiming a clean recoverable pair.
+Lost, partial or failed responses during shutdown return the distinct stopped API error. They do not perform a second mint or manufacture a permanent/relogin latch. They make the drain outcome uncertain because cancellation cannot prove what the provider did. An intentionally rejected account-mismatched successor also retains uncertainty rather than claiming a clean recoverable pair.
 
 Start, Register, Adopt, Delete, Refresh, cached reads and metadata operations participate in the lifecycle. The proactive loop is registered before it is launched, and cancelled loops finish before Stop returns. The timer and filesystem primitives are private dependencies used by deterministic barrier/fault tests, not runtime configuration or an external testing endpoint.
 

@@ -86,7 +86,7 @@ func (m *Manager) CompleteLogin(ctx context.Context, cfg Config, code, state, ve
 	if !m.logins[cfg.Name] {
 		return ErrOperationBusy
 	}
-	saved := newTokenState(tok, "", m.now())
+	saved := newTokenState(tok, m.now())
 	if err = m.saveFile(cfg, saved); err != nil {
 		m.uncertain()
 		return ErrDrainUncertain

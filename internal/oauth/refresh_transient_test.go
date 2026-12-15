@@ -77,10 +77,6 @@ func newTransientFixture(t *testing.T, grant string) *transientFixture {
 	if err := m.Register(cfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	st := m.lookup(cfg.Name)
-	withPrev := *st.tokens.Load()
-	withPrev.prevRefresh = "R0"
-	st.tokens.Store(&withPrev)
 	return &transientFixture{m: m, end: end, clock: &clock, cfg: cfg}
 }
 

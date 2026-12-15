@@ -50,10 +50,6 @@ func startDrainFixture(t *testing.T, mode string) (*Manager, *drainDoer, *bytes.
 	if err := m.Register(testCfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 3600}); err != nil {
 		t.Fatal(err)
 	}
-	st := m.lookup(testCfg.Name)
-	old := *st.tokens.Load()
-	old.prevRefresh = "R0"
-	st.tokens.Store(&old)
 	d := &drainDoer{entered: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{}), status: 200, body: `{"access_token":"A2","refresh_token":"R2","expires_in":3600}`}
 	if mode == "transport" {
 		d.failed = true

@@ -62,7 +62,7 @@ func TestStructuredLatchRoundTrips(t *testing.T) {
 	if got.relogin != latched.relogin || got.reloginStatus != 400 || got.reloginCode != "invalid_grant" {
 		t.Fatalf("round trip = %q %d %q", got.relogin, got.reloginStatus, got.reloginCode)
 	}
-	if got.access != latched.access || got.refresh != latched.refresh || got.prevRefresh != latched.prevRefresh {
+	if got.access != latched.access || got.refresh != latched.refresh {
 		t.Fatal("round trip changed the token pair")
 	}
 

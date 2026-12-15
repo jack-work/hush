@@ -99,7 +99,7 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 			return "", err
 		}
 		if !dropped {
-			err := reloginError(st.cfg, cur.relogin)
+			err := m.reloginError(st.cfg, cur.relogin)
 			m.finish(op, st, "", err)
 			return "", err
 		}
@@ -125,7 +125,7 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 			st.tokens.Store(&disk)
 			if disk.relogin != "" {
 				m.logger.Printf("oauth: %s refresh rejected; the newer tokens on disk are latched for sign-in too", st.cfg.Name)
-				err := reloginError(st.cfg, disk.relogin)
+				err := m.reloginError(st.cfg, disk.relogin)
 				m.finish(op, st, "", err)
 				return "", err
 			}
@@ -234,7 +234,7 @@ func (m *Manager) latchRelogin(st *configState, cur *plaintextTokens, cause erro
 	}
 	reason = scrubReason(reason, tokenSecrets(cur)...)
 	if cur == nil {
-		return reloginError(st.cfg, reason)
+		return m.reloginError(st.cfg, reason)
 	}
 	next := *cur
 	next.relogin = reason
@@ -245,12 +245,24 @@ func (m *Manager) latchRelogin(st *configState, cur *plaintextTokens, cause erro
 		return ErrDrainUncertain
 	}
 	st.tokens.Store(&next)
-	m.logger.Printf("oauth: %s grant rejected; refusing further refreshes until `%s`", st.cfg.Name, reloginCommand(st.cfg))
-	return reloginError(st.cfg, reason)
+	m.logger.Printf("oauth: %s grant rejected; refusing further refreshes until a new sign-in: %s", st.cfg.Name, m.reloginAdvice(st.cfg))
+	return m.reloginError(st.cfg, reason)
 }
 
-func reloginError(cfg Config, reason string) error {
-	return fmt.Errorf("%w: %s: run `%s`", ErrRefreshPermanent, reason, reloginCommand(cfg))
+func (m *Manager) reloginError(cfg Config, reason string) error {
+	return fmt.Errorf("%w: %s: %s", ErrRefreshPermanent, reason, m.reloginAdvice(cfg))
+}
+
+func (m *Manager) reloginAdvice(cfg Config) string {
+	m.mu.RLock()
+	advise := m.advise
+	m.mu.RUnlock()
+	if advise != nil {
+		if advice := advise(cfg.Name); advice != "" {
+			return advice
+		}
+	}
+	return "run `" + reloginCommand(cfg) + "`"
 }
 
 func reloginCommand(cfg Config) string {

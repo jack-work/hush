@@ -114,6 +114,7 @@ func runCredServe(cmd *cobra.Command, _ []string) (result error) {
 	logger := log.New(os.Stderr, "", 0)
 	mgr := oauth.NewManager(stateDir, ids, conf.RecipientKey(), logger)
 	mgr.SetHTTPClient(credserve.FencedClient(conf.EgressHosts(), nil))
+	mgr.SetReloginAdvice(credserve.ReloginAdvice(conf))
 	for name, in := range conf.Instances {
 		if in.ClientSecretFile == "" {
 			continue

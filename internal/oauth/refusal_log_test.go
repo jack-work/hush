@@ -35,3 +35,21 @@ func TestEveryRefusalLogsTheStatusAndCodeButNeverTheBody(t *testing.T) {
 		})
 	}
 }
+
+func TestALatchNamesTheAdvisedSignIn(t *testing.T) {
+	m, logs := loggedManager(t, t.TempDir(), newTestKey(t))
+	registerLeaky(t, m)
+	m.SetReloginAdvice(func(name string) string { return "POST /login-start/" + name + " on /run/hush/drop.sock" })
+	m.httpClient = clientOver(echoDoer{status: 400, body: `{"error":"invalid_grant"}`})
+	_, _, err := m.RefreshFull(testCfg.Name)
+	want := "POST /login-start/" + testCfg.Name + " on /run/hush/drop.sock"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want the advice", err)
+	}
+	if !strings.Contains(logs.String(), "refusing further refreshes until a new sign-in: "+want) {
+		t.Fatalf("log lacks the advice:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), "hush oauth login") || strings.Contains(err.Error(), "hush oauth login") {
+		t.Fatal("the advice was not used")
+	}
+}

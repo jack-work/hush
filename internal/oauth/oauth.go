@@ -192,6 +192,7 @@ type Manager struct {
 	mu                sync.RWMutex
 	configs           map[string]*configState
 	clientSecretFiles map[string]string
+	advise            func(name string) string
 	loginMu           sync.Mutex
 	logins            map[string]bool
 
@@ -231,6 +232,12 @@ func NewManager(stateDir string, identities []age.Identity, recipient age.Recipi
 		renameFile:    os.Rename,
 		syncDirectory: (*os.File).Sync,
 	}
+}
+
+func (m *Manager) SetReloginAdvice(advise func(name string) string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.advise = advise
 }
 
 func (m *Manager) SetClientSecretFile(name, path string) {

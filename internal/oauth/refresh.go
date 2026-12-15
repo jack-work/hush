@@ -108,6 +108,7 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 	}
 
 	tok, err := m.mint(st, currentRefresh(cur))
+	m.logRefusal(st.cfg.Name, cur, err)
 	if err != nil && m.closing() {
 		if !errors.Is(err, ErrStopped) {
 			m.uncertain()
@@ -290,4 +291,34 @@ func tokenSecrets(t *plaintextTokens) []string {
 		return nil
 	}
 	return []string{t.access, t.refresh}
+}
+
+func (m *Manager) logRefusal(name string, cur *plaintextTokens, err error) {
+	status, code := refusalOf(err)
+	if status == 0 && code == "" {
+		return
+	}
+	verdict := "transient"
+	if errors.Is(err, ErrRefreshPermanent) {
+		verdict = "permanent"
+	}
+	answer := fmt.Sprintf("HTTP %d", status)
+	if code = storedCode(code, tokenSecrets(cur)...); code != "" {
+		if !knownOAuthErrors[code] {
+			code = "unlisted error code"
+		}
+		answer += ", " + code
+	}
+	m.logger.Printf("oauth: %s token endpoint refused the refresh (%s): %s", name, answer, verdict)
+}
+
+var knownOAuthErrors = map[string]bool{
+	"invalid_request": true, "invalid_client": true, "invalid_grant": true,
+	"unauthorized_client": true, "unsupported_grant_type": true, "invalid_scope": true,
+	"access_denied": true, "server_error": true, "temporarily_unavailable": true,
+	"slow_down": true, "authorization_pending": true, "expired_token": true,
+	"insufficient_scope": true, "invalid_token": true,
+	"invalid_request_error": true, "authentication_error": true, "permission_error": true,
+	"not_found_error": true, "rate_limit_error": true, "api_error": true, "overloaded_error": true,
+	"refresh_token_expired": true, "refresh_token_reused": true, "refresh_token_invalidated": true,
 }

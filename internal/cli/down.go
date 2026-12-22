@@ -36,6 +36,10 @@ func runDown(cmd *cobra.Command, args []string) error {
 	pidPath := filepath.Join(cfg.RuntimeDir, "agent.pid")
 	sockPath := filepath.Join(cfg.RuntimeDir, "agent.sock")
 
+	if fi, err := os.Lstat(pidPath); err == nil && !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file, so it is not an agent's lock: nothing was stopped", pidPath)
+	}
+
 	if free, _ := singleton.Free(pidPath); free {
 		// No agent holds the lock. The socket node is either stale
 		// litter from a hard-killed predecessor — remove it — or a
@@ -49,12 +53,13 @@ func runDown(cmd *cobra.Command, args []string) error {
 
 	pid, perr := singleton.Holder(pidPath)
 
-	if err := client.NewWithSocket(sockPath).Shutdown(); err != nil {
-		// The agent holds the lock but did not answer the RPC. Force it.
-		if perr == nil && pid > 0 {
-			if proc, e := os.FindProcess(pid); e == nil {
+	spared := false
+	if err := client.NewWithSocket(sockPath).Shutdown(); err != nil && perr == nil && pid > 0 {
+		if proc, e := os.FindProcess(pid); e == nil {
+			if spared = !singleton.HeldBy(pidPath, pid); !spared {
 				proc.Kill()
 			}
+			proc.Release()
 		}
 	}
 
@@ -68,5 +73,8 @@ func runDown(cmd *cobra.Command, args []string) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 
+	if spared {
+		return fmt.Errorf("the agent did not answer, and hush could not confirm that pid %d holds the lock at %s: it was left alone. If it is the agent, stop pid %d yourself", pid, pidPath, pid)
+	}
 	return fmt.Errorf("agent (pid %d) did not stop within 5s", pid)
 }

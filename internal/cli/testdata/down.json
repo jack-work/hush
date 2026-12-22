@@ -1,0 +1,7 @@
+[
+  {"name": "a holder that does not answer is killed", "file_names": "holder", "holder_killed": true},
+  {"name": "a process the file only names is left alone", "file_names": "bystander", "error": "could not confirm that pid"},
+  {"name": "a process that only has the file open is left alone", "file_names": "bystander", "bystander_has_it_open": true, "error": "could not confirm that pid"},
+  {"name": "a link to another program's lock stops nobody", "path": "link", "file_names": "holder", "error": "is not a regular file"},
+  {"name": "a fifo does not hang it", "path": "fifo", "file_names": "holder", "error": "is not a regular file"}
+]

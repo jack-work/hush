@@ -67,3 +67,7 @@ func Holder(path string) (int, error) {
 	}
 	return strconv.Atoi(strings.TrimSpace(string(data)))
 }
+
+func HeldBy(path string, pid int) bool {
+	return heldBy(path, pid)
+}

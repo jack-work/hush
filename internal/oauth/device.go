@@ -99,6 +99,8 @@ type DeviceAuth struct {
 	issued time.Time
 	next   time.Time
 	slowed time.Duration
+
+	trouble string
 }
 
 // Expiry is when the device code stops being usable.
@@ -224,6 +226,50 @@ func (d *DeviceAuth) plain() bool {
 	return within(d.VerificationURI, '!', signInAddressMost) && within(d.VerificationURIComplete, '!', signInAddressMost) && within(d.UserCode, ' ', userCodeMost)
 }
 
+type stoppedInTrouble struct{ last string }
+
+func (e stoppedInTrouble) Error() string {
+	return "oauth: stopped, nothing is running; when last asked, the token endpoint was failing: " + e.last
+}
+
+func (stoppedInTrouble) Unwrap() error { return ErrDeviceStopped }
+
+func (d *DeviceAuth) stopped() error {
+	if d.trouble == "" {
+		return ErrDeviceStopped
+	}
+	return stoppedInTrouble{d.trouble}
+}
+
+func DeviceTrouble(err error) string {
+	var e stoppedInTrouble
+	if errors.As(err, &e) {
+		return e.last
+	}
+	return ""
+}
+
+type endpointTrouble struct{ what string }
+
+func (e endpointTrouble) Error() string {
+	return fmt.Sprintf("%v: token endpoint: %s", ErrRefreshTransient, e.what)
+}
+
+func (endpointTrouble) Unwrap() error { return ErrRefreshTransient }
+
+func troubleIn(err error) string {
+	var e endpointTrouble
+	switch code := grantErrCode(err); {
+	case code == "authorization_pending" || code == "slow_down":
+		return ""
+	case code != "":
+		return code
+	case errors.As(err, &e):
+		return e.what
+	}
+	return "it asked for a pause"
+}
+
 type DevicePoller struct {
 	Cooldowns *Cooldowns
 	Client    *http.Client
@@ -279,7 +325,7 @@ func (p *DevicePoller) Once(ctx context.Context, da *DeviceAuth) (Tokens, error)
 	now := p.Now()
 	next := da.NextPoll()
 	if next.After(da.Stops()) || now.After(da.Stops()) || p.wallClock(now).After(da.Stops().Round(0)) {
-		return Tokens{}, ErrDeviceStopped
+		return Tokens{}, da.stopped()
 	}
 	if now.Before(next) {
 		return Tokens{}, ErrDevicePending
@@ -291,7 +337,7 @@ func (p *DevicePoller) Once(ctx context.Context, da *DeviceAuth) (Tokens, error)
 		return tok, nil
 	}
 	now = p.Now()
-	da.next = da.after(now)
+	da.next, da.trouble = da.after(now), troubleIn(err)
 	switch code := grantErrCode(err); {
 	case byEndpoint(err):
 		if until := now.Add(p.Cooldowns.wait(p.Endpoint)); until.After(da.next) {
@@ -395,7 +441,7 @@ func exchangeDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, 
 
 	resp, err := doer.Do(req)
 	if err != nil {
-		return Tokens{}, fmt.Errorf("%w: token endpoint unreachable: %v", ErrRefreshTransient, err)
+		return Tokens{}, endpointTrouble{"it could not be reached"}
 	}
 	defer resp.Body.Close()
 
@@ -409,7 +455,7 @@ func exchangeDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, 
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&body)
 	if body.Error == "" && (resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests) {
-		return Tokens{}, fmt.Errorf("%w: token endpoint: HTTP %d", ErrRefreshTransient, resp.StatusCode)
+		return Tokens{}, endpointTrouble{fmt.Sprintf("HTTP %d", resp.StatusCode)}
 	}
 	if decodeErr != nil {
 		return Tokens{}, fmt.Errorf("token endpoint: HTTP %d: %w", resp.StatusCode, decodeErr)

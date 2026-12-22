@@ -73,6 +73,8 @@ func OnHostOf(address string) func(Prompt) error {
 
 func Code(err error) string { return oauth.DeviceErrorCode(err) }
 
+func Trouble(err error) string { return oauth.DeviceTrouble(err) }
+
 func Countdown(out io.Writer) (show func(stops time.Time), done func()) {
 	file, ok := out.(*os.File)
 	if ok && term.IsTerminal(int(file.Fd())) {

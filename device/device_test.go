@@ -20,6 +20,8 @@ type answer struct {
 	Status     int             `json:"status"`
 	Body       json.RawMessage `json:"body"`
 	RetryAfter string          `json:"retry_after"`
+	Drop       bool            `json:"drop"`
+	Stays      bool            `json:"stays"`
 }
 
 type loginRow struct {
@@ -38,6 +40,7 @@ type loginRow struct {
 		Polls     []int    `json:"polls"`
 		Error     string   `json:"error"`
 		ErrorCode string   `json:"error_code"`
+		Trouble   string   `json:"trouble"`
 		Is        string   `json:"is"`
 		Printed   []string `json:"printed"`
 		Silent    bool     `json:"silent"`
@@ -77,7 +80,12 @@ func (s *server) RoundTrip(r *http.Request) (*http.Response, error) {
 		return reply(answer{Status: http.StatusBadRequest, Body: []byte(`{"error":"authorization_pending"}`)}), nil
 	}
 	a := s.row.Answers[0]
-	s.row.Answers = s.row.Answers[1:]
+	if !a.Stays {
+		s.row.Answers = s.row.Answers[1:]
+	}
+	if a.Drop {
+		return nil, errors.New("connection refused")
+	}
 	return reply(a), nil
 }
 
@@ -144,6 +152,9 @@ func TestLogin(t *testing.T) {
 				}
 				if got := Code(err); got != want.ErrorCode {
 					t.Fatalf("code %q, want %q", got, want.ErrorCode)
+				}
+				if got := Trouble(err); got != want.Trouble {
+					t.Fatalf("trouble %q, want %q", got, want.Trouble)
 				}
 				if want.Silent && (printed.Len() != 0 || opened != "") {
 					t.Fatalf("printed %q and opened %q, want nothing", printed.String(), opened)

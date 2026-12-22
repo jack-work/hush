@@ -214,32 +214,39 @@ func TestTransientLatchDecision(t *testing.T) {
 		name  string
 		tok   plaintextTokens
 		class string
+		grant string
 	}{
-		{"no latch", plaintextTokens{}, ""},
-		{"structured 429", structured("x", 429, ""), "429"},
-		{"structured 500", structured("x", 500, ""), "5xx"},
-		{"structured 599", structured("x", 599, ""), "5xx"},
-		{"structured temporarily_unavailable", structured("x", 400, "temporarily_unavailable"), "temporarily_unavailable"},
-		{"structured slow_down", structured("x", 0, "slow_down"), "slow_down"},
-		{"structured invalid_grant", structured("x", 400, "invalid_grant"), ""},
-		{"structured 403 without an oauth error", structured("x", 403, ""), "no oauth error"},
-		{"structured 499 without an oauth error", structured("x", 499, ""), "no oauth error"},
-		{"structured 307", structured("x", 307, ""), "redirect"},
-		{"structured 408", structured("x", 408, ""), "408"},
-		{"structured 403 with an oauth error", structured("x", 403, "access_denied"), ""},
-		{"legacy 4xx without a code stays terminal", legacyLatch("Anthropic token request refused (HTTP 400)"), ""},
-		{"structured beats prose that sounds transient", structured("token endpoint 429: temporarily_unavailable", 400, "invalid_grant"), ""},
-		{"structured beats prose that sounds terminal", structured("token endpoint 400: invalid_grant", 429, ""), "429"},
-		{"structured terminal beats network words", structured("dial tcp: connection refused", 400, "invalid_grant"), ""},
-		{"legacy 429", legacyLatch("token endpoint 429: body of 0 bytes"), "429"},
-		{"legacy 503", legacyLatch("token endpoint 503: body of 13 bytes"), "5xx"},
-		{"legacy code", legacyLatch("token endpoint 400: slow_down"), "slow_down"},
-		{"legacy network", legacyLatch("dial tcp: connection refused"), "network"},
-		{"legacy invalid_grant", legacyLatch("token endpoint 400: invalid_grant"), ""},
-		{"legacy scrubbed", legacyLatch(refusedReason), ""},
+		{"no latch", plaintextTokens{}, "", ""},
+		{"structured 429", structured("x", 429, ""), "429", ""},
+		{"structured 500", structured("x", 500, ""), "5xx", ""},
+		{"structured 599", structured("x", 599, ""), "5xx", ""},
+		{"structured temporarily_unavailable", structured("x", 400, "temporarily_unavailable"), "temporarily_unavailable", ""},
+		{"structured slow_down", structured("x", 0, "slow_down"), "slow_down", ""},
+		{"structured invalid_grant", structured("x", 400, "invalid_grant"), "", ""},
+		{"structured 403 without an oauth error", structured("x", 403, ""), "no oauth error", ""},
+		{"structured 499 without an oauth error", structured("x", 499, ""), "no oauth error", ""},
+		{"structured 401 without an oauth error", structured("x", 401, ""), "no oauth error", ""},
+		{"Copilot 401 is GitHub refusing the token", structured("x", 401, ""), "", GrantCopilot},
+		{"Copilot 401 as 0.18.5 wrote it", legacyLatch("copilot token exchange 401: body of 30 bytes"), "", GrantCopilot},
+		{"Copilot 401 in an old sentence with a busy code", legacyLatch("copilot token exchange 401: slow_down"), "", GrantCopilot},
+		{"Copilot 429 as 0.18.5 wrote it", legacyLatch("copilot token exchange 429: body of 30 bytes"), "429", GrantCopilot},
+		{"Copilot 403 page", structured("x", 403, ""), "no oauth error", GrantCopilot},
+		{"structured 307", structured("x", 307, ""), "redirect", ""},
+		{"structured 408", structured("x", 408, ""), "408", ""},
+		{"structured 403 with an oauth error", structured("x", 403, "access_denied"), "", ""},
+		{"legacy 4xx without a code stays terminal", legacyLatch("Anthropic token request refused (HTTP 400)"), "", ""},
+		{"structured beats prose that sounds transient", structured("token endpoint 429: temporarily_unavailable", 400, "invalid_grant"), "", ""},
+		{"structured beats prose that sounds terminal", structured("token endpoint 400: invalid_grant", 429, ""), "429", ""},
+		{"structured terminal beats network words", structured("dial tcp: connection refused", 400, "invalid_grant"), "", ""},
+		{"legacy 429", legacyLatch("token endpoint 429: body of 0 bytes"), "429", ""},
+		{"legacy 503", legacyLatch("token endpoint 503: body of 13 bytes"), "5xx", ""},
+		{"legacy code", legacyLatch("token endpoint 400: slow_down"), "slow_down", ""},
+		{"legacy network", legacyLatch("dial tcp: connection refused"), "network", ""},
+		{"legacy invalid_grant", legacyLatch("token endpoint 400: invalid_grant"), "", ""},
+		{"legacy scrubbed", legacyLatch(refusedReason), "", ""},
 	}
 	for _, c := range cases {
-		class, ok := c.tok.transientLatch()
+		class, ok := c.tok.transientLatch(c.grant)
 		if class != c.class || ok != (c.class != "") {
 			t.Errorf("%s: class %q ok %v, want %q", c.name, class, ok, c.class)
 		}
@@ -376,31 +383,43 @@ func TestRefreshWithAFailingClearReportsATransientErrorAndKeepsTheFile(t *testin
 }
 
 func TestTerminalLatchesStayLatchedAndPostNothing(t *testing.T) {
+	type row struct {
+		name, grant string
+		latch       plaintextTokens
+	}
+	rows := []row{
+		{"copilot/401", GrantCopilot, plaintextTokens{relogin: "copilot token exchange 401: body of 30 bytes", reloginStatus: 401}},
+		{"copilot/401 as 0.18.5 wrote it", GrantCopilot, legacyLatch("copilot token exchange 401: body of 30 bytes")},
+		{"copilot/401 in an old sentence with a busy code", GrantCopilot, legacyLatch("copilot token exchange 401: slow_down")},
+	}
 	for kind, grant := range grantKinds {
 		for _, c := range terminalLatches {
-			t.Run(kind+"/"+c.name, func(t *testing.T) {
-				lc := latchCredential(t, grant, 0600, legacyLatch(c.reason))
-				before := lc.bytes(t)
-				m, logs := lc.agent(t)
-				if err := m.Start(); err != nil {
-					t.Fatal(err)
-				}
-				for i := 0; i < 3; i++ {
-					if _, err := m.Refresh(lc.cfg.Name); !errors.Is(err, ErrRefreshPermanent) {
-						t.Fatalf("refresh %d: err = %v, want permanent", i, err)
-					}
-				}
-				if lc.iss.posts() != 0 {
-					t.Fatalf("POSTed %d times for a terminal latch", lc.iss.posts())
-				}
-				if !bytes.Equal(before, lc.bytes(t)) {
-					t.Fatalf("file changed:\n%s", lc.bytes(t))
-				}
-				if logs.Len() != 0 {
-					t.Fatalf("logged %q for a latch that stays", logs.String())
-				}
-			})
+			rows = append(rows, row{kind + "/" + c.name, grant, legacyLatch(c.reason)})
 		}
+	}
+	for _, c := range rows {
+		t.Run(c.name, func(t *testing.T) {
+			lc := latchCredential(t, c.grant, 0600, c.latch)
+			before := lc.bytes(t)
+			m, logs := lc.agent(t)
+			if err := m.Start(); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 3; i++ {
+				if _, err := m.Refresh(lc.cfg.Name); !errors.Is(err, ErrRefreshPermanent) {
+					t.Fatalf("refresh %d: err = %v, want permanent", i, err)
+				}
+			}
+			if lc.iss.posts() != 0 {
+				t.Fatalf("POSTed %d times for a terminal latch", lc.iss.posts())
+			}
+			if !bytes.Equal(before, lc.bytes(t)) {
+				t.Fatalf("file changed:\n%s", lc.bytes(t))
+			}
+			if logs.Len() != 0 {
+				t.Fatalf("logged %q for a latch that stays", logs.String())
+			}
+		})
 	}
 }
 

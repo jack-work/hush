@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
 )
@@ -22,7 +23,7 @@ func legacyReasonFacts(reason string) (status int, code string, network bool) {
 	return 0, "", legacyNetworkRE.MatchString(reason)
 }
 
-func (p plaintextTokens) transientLatch() (class string, ok bool) {
+func (p plaintextTokens) transientLatch(grant string) (class string, ok bool) {
 	if p.relogin == "" {
 		return "", false
 	}
@@ -31,6 +32,9 @@ func (p plaintextTokens) transientLatch() (class string, ok bool) {
 	if status == 0 && code == "" {
 		status, code, network = legacyReasonFacts(p.relogin)
 		classify = busyClass
+	}
+	if grant == GrantCopilot && status == http.StatusUnauthorized {
+		return "", false
 	}
 	if class := classify(status, code); class != "" {
 		return class, true
@@ -42,7 +46,7 @@ func (p plaintextTokens) transientLatch() (class string, ok bool) {
 }
 
 func (m *Manager) dropTransientLatch(cfg Config, tok plaintextTokens) (plaintextTokens, bool, error) {
-	class, ok := tok.transientLatch()
+	class, ok := tok.transientLatch(cfg.Grant)
 	if !ok {
 		return tok, false, nil
 	}

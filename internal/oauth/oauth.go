@@ -202,6 +202,8 @@ type Manager struct {
 	// httpClient is overridable for tests.
 	httpClient *http.Client
 
+	cooldowns *Cooldowns
+
 	now           func() time.Time
 	jitter        func(time.Duration) time.Duration
 	after         func(time.Duration) <-chan time.Time
@@ -215,7 +217,7 @@ type Manager struct {
 // existing configs from disk and begin proactive refresh.
 func NewManager(stateDir string, identities []age.Identity, recipient age.Recipient, logger *log.Logger) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{
+	m := &Manager{
 		stateDir:      stateDir,
 		identities:    identities,
 		recipient:     recipient,
@@ -231,8 +233,13 @@ func NewManager(stateDir string, identities []age.Identity, recipient age.Recipi
 		syncFile:      (*os.File).Sync,
 		renameFile:    os.Rename,
 		syncDirectory: (*os.File).Sync,
+		cooldowns:     NewCooldowns(),
 	}
+	m.cooldowns.now = func() time.Time { return m.now() }
+	return m
 }
+
+func (m *Manager) Cooldowns() *Cooldowns { return m.cooldowns }
 
 func (m *Manager) SetReloginAdvice(advise func(name string) string) {
 	m.mu.Lock()
@@ -326,11 +333,9 @@ func (m *Manager) Register(cfg Config, tok Tokens) error {
 	// access token here rather than leaving readers to discover on their
 	// first call whether the credential was ever any good.
 	if tok.AccessToken == "" && g.MintsOnRegister() {
-		client, err := m.mintClient()
-		if err != nil {
-			return err
-		}
-		minted, err := g.Mint(m.ctx, client, cfg, tok.RefreshToken)
+		minted, err := m.ask(cfg.TokenURL, func(client *http.Client) (Tokens, error) {
+			return g.Mint(m.ctx, client, cfg, tok.RefreshToken)
+		})
 		if err != nil {
 			if m.closing() {
 				m.uncertain()
@@ -341,7 +346,7 @@ func (m *Manager) Register(cfg Config, tok Tokens) error {
 		tok = minted
 	}
 
-	state := newTokenState(tok, time.Now())
+	state := newTokenState(tok, m.now())
 
 	if err := m.saveFile(cfg, state); err != nil {
 		return err
@@ -487,7 +492,8 @@ func (m *Manager) installState(cfg Config, tok plaintextTokens) {
 	m.mu.Unlock()
 
 	if m.begin() == nil {
-		go func() { defer m.work.Done(); m.proactiveLoop(ctx, st) }()
+		now := m.now
+		go func() { defer m.work.Done(); m.proactiveLoop(ctx, st, now) }()
 	}
 }
 
@@ -499,23 +505,17 @@ func (m *Manager) lookup(name string) *configState {
 
 // proactiveLoop refreshes a token partway through its lifetime. Backs off on
 // transient failures; exits permanently on hard failures.
-func (m *Manager) proactiveLoop(ctx context.Context, st *configState) {
+func (m *Manager) proactiveLoop(ctx context.Context, st *configState, now func() time.Time) {
+	held := false
 	for {
 		p := st.tokens.Load()
 		if p == nil || p.relogin != "" {
 			return
 		}
-		wait := proactiveWait(*p, time.Now())
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-m.after(wait):
-		}
-
-		if ctx.Err() != nil {
+		if !held && !m.sleep(ctx, proactiveWait(*p, now())) {
 			return
 		}
+		held = false
 		_, err := m.doRefresh(st)
 		if errors.Is(err, ErrStopped) {
 			return
@@ -529,10 +529,18 @@ func (m *Manager) proactiveLoop(ctx context.Context, st *configState) {
 		}
 		retry := m.retryWait(st)
 		m.logger.Printf("oauth: %s transient refresh failure, retrying in %s: %v", st.cfg.Name, retry.Round(time.Second), err)
-		select {
-		case <-ctx.Done():
+		if !m.sleep(ctx, retry) {
 			return
-		case <-m.after(retry):
 		}
+		held = byEndpoint(err)
+	}
+}
+
+func (m *Manager) sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-m.after(d):
+		return ctx.Err() == nil
 	}
 }

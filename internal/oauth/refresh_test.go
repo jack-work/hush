@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 
@@ -16,6 +18,25 @@ import (
 )
 
 // fakeDoer answers every token-endpoint POST with a fixed status/body.
+type stepClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newStepClock() *stepClock { return &stepClock{t: time.Unix(1_000_000, 0)} }
+
+func (c *stepClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *stepClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
 type fakeDoer struct {
 	status int
 	body   string
@@ -53,6 +74,7 @@ func newTestKey(t *testing.T) *age.X25519Identity {
 func newTestManager(t *testing.T, stateDir string, key *age.X25519Identity) *Manager {
 	t.Helper()
 	m := NewManager(stateDir, []age.Identity{key}, key.Recipient(), log.New(os.Stderr, "test: ", 0))
+	m.cooldowns.slack = func() time.Duration { return 0 }
 	t.Cleanup(func() { _ = m.Stop() })
 	return m
 }

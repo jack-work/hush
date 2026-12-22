@@ -277,6 +277,10 @@ func (s *Server) answer(w http.ResponseWriter, name string) {
 		return
 	}
 	if lease.ExpiresAt.Sub(s.Now()) < serveFloor {
+		if err := s.mgr.Cooldowns().Check(lease.Config.TokenURL); err != nil {
+			s.writeCredentialFailure(w, name, err)
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "refresh_failing", "token expired and the refresh has not succeeded")
 		return
 	}
@@ -359,7 +363,10 @@ func writeError(w http.ResponseWriter, status int, code, reason string) {
 }
 
 func (s *Server) writeCredentialFailure(w http.ResponseWriter, name string, err error) {
+	cooling, cooled := oauth.EndpointWait(err)
 	switch {
+	case cooled:
+		writeError(w, http.StatusServiceUnavailable, "endpoint_cooling", cooling.Error())
 	case errors.Is(err, oauth.ErrStopped):
 		writeError(w, http.StatusServiceUnavailable, "manager_stopped", "service stopping")
 	case errors.Is(err, oauth.ErrDrainUncertain):

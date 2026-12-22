@@ -146,7 +146,7 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 		err = m.latchRelogin(st, cur, fmt.Errorf("%w: %s account changed; sign in again", ErrRefreshPermanent, p.Label))
 	}
 	if err == nil {
-		newTok := newTokenState(tok, time.Now())
+		newTok := newTokenState(tok, m.now())
 		// Persist first; only update memory if the write succeeded so a
 		// crash mid-refresh can't lose the new refresh token.
 		if perr := m.saveFile(st.cfg, newTok); perr != nil {
@@ -173,6 +173,7 @@ func (m *Manager) finish(op *refreshOp, st *configState, result string, err erro
 	close(op.done)
 	st.flight = nil
 	switch {
+	case byEndpoint(err):
 	case err != nil && !errors.Is(err, ErrRefreshPermanent) && !errors.Is(err, ErrStopped):
 		st.backoff = nextRefreshBackoff(st.backoff)
 		st.retryAfter = m.now().Add(max(m.jitter(st.backoff), retryAfterOf(err)))
@@ -203,22 +204,35 @@ func equalJitter(d time.Duration) time.Duration {
 
 func (m *Manager) retryWait(st *configState) time.Duration {
 	st.mu.Lock()
-	defer st.mu.Unlock()
-	return max(st.retryAfter.Sub(m.now()), 0)
+	own := st.retryAfter.Sub(m.now())
+	st.mu.Unlock()
+	return max(own, m.cooldowns.wait(st.cfg.TokenURL), 0)
+}
+
+func byEndpoint(err error) bool {
+	var cooling *CoolingError
+	var held heldByEndpoint
+	return errors.As(err, &cooling) || errors.As(err, &held)
 }
 
 // mint asks the config's grant for a fresh access token. The manager knows
 // nothing about wire formats; this is the only way to one.
 func (m *Manager) mint(st *configState, durable string) (Tokens, error) {
-	client, err := m.mintClient()
-	if err != nil {
-		return Tokens{}, err
-	}
 	g, err := grantFor(st.cfg)
 	if err != nil {
 		return Tokens{}, err
 	}
-	return g.Mint(m.ctx, client, m.withClientSecretFile(st.cfg), durable)
+	return m.ask(st.cfg.TokenURL, func(client *http.Client) (Tokens, error) {
+		return g.Mint(m.ctx, client, m.withClientSecretFile(st.cfg), durable)
+	})
+}
+
+func (m *Manager) ask(endpoint string, send func(*http.Client) (Tokens, error)) (Tokens, error) {
+	client, err := m.mintClient()
+	if err != nil {
+		return Tokens{}, err
+	}
+	return m.cooldowns.Ask(endpoint, client, send)
 }
 
 const reloginReasonMax = 300

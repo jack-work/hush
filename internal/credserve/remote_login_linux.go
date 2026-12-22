@@ -140,6 +140,10 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, p oauth.Provider
 		writeError(w, 429, "rate_limited", "credential operation paced")
 		return
 	}
+	if err := s.mgr.Cooldowns().Check(p.TokenURL); err != nil {
+		s.writeOperationError(w, name, err)
+		return
+	}
 	if err := s.mgr.BeginLogin(name); err != nil {
 		s.writeOperationError(w, name, err)
 		return

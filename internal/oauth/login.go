@@ -3,6 +3,7 @@ package oauth
 import (
 	"context"
 	"errors"
+	"net/http"
 )
 
 var ErrOperationBusy = errors.New("oauth: credential operation busy")
@@ -60,17 +61,15 @@ func (m *Manager) CompleteLogin(ctx context.Context, cfg Config, code, state, ve
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer stop()
 	defer cancel()
-	client, err := m.mintClient()
-	if err != nil {
-		return err
-	}
-	if err = ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		if m.closing() {
 			return ErrStopped
 		}
 		return err
 	}
-	tok, err := p.Endpoint(port, m.withClientSecretFile(cfg).ClientSecretFile).ExchangeCode(ctx, client, code, state, verifier)
+	tok, err := m.ask(p.TokenURL, func(client *http.Client) (Tokens, error) {
+		return p.Endpoint(port, m.withClientSecretFile(cfg).ClientSecretFile).ExchangeCode(ctx, client, code, state, verifier)
+	})
 	if err != nil {
 		if m.closing() {
 			m.uncertain()

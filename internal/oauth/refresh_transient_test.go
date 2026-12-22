@@ -56,7 +56,7 @@ func minted(access, refresh string) reply {
 type transientFixture struct {
 	m     *Manager
 	end   *scriptedEndpoint
-	clock *time.Time
+	clock *stepClock
 	cfg   Config
 }
 
@@ -68,8 +68,8 @@ func newTransientFixture(t *testing.T, grant string) *transientFixture {
 
 	dir, key := t.TempDir(), newTestKey(t)
 	m := newTestManager(t, dir, key)
-	clock := time.Unix(1_000_000, 0)
-	m.now = func() time.Time { return clock }
+	clock := newStepClock()
+	m.now = clock.now
 	m.jitter = func(d time.Duration) time.Duration { return d }
 	m.httpClient = srv.Client()
 
@@ -77,10 +77,10 @@ func newTransientFixture(t *testing.T, grant string) *transientFixture {
 	if err := m.Register(cfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 600}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	return &transientFixture{m: m, end: end, clock: &clock, cfg: cfg}
+	return &transientFixture{m: m, end: end, clock: clock, cfg: cfg}
 }
 
-func (f *transientFixture) advance(d time.Duration) { *f.clock = f.clock.Add(d) }
+func (f *transientFixture) advance(d time.Duration) { f.clock.advance(d) }
 
 func (f *transientFixture) stored(t *testing.T) plaintextTokens {
 	t.Helper()
@@ -141,14 +141,14 @@ func newGrantFixture(t *testing.T, g grantCase) *transientFixture {
 	t.Helper()
 	end := &scriptedEndpoint{}
 	m := newTestManager(t, t.TempDir(), newTestKey(t))
-	clock := time.Unix(1_000_000, 0)
-	m.now = func() time.Time { return clock }
+	clock := newStepClock()
+	m.now = clock.now
 	m.jitter = func(d time.Duration) time.Duration { return d }
 	m.httpClient = &http.Client{Transport: overHandler{end}}
 	if err := m.Register(g.cfg, g.seed); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	return &transientFixture{m: m, end: end, clock: &clock, cfg: g.cfg}
+	return &transientFixture{m: m, end: end, clock: clock, cfg: g.cfg}
 }
 
 type verdict struct {
@@ -177,10 +177,10 @@ func TestEveryGrantReadsARefusalTheSameWay(t *testing.T) {
 		{name: "429 asking for more than a day", rep: reply{429, retry("86401"), throttled}, want: waits(24 * time.Hour)},
 		{name: "429 asking for more than fits", rep: reply{429, retry("99999999999999999999"), throttled}, want: waits(24 * time.Hour)},
 		{name: "429 naming a date", rep: reply{429, retry("in 1933 s"), throttled}, want: waits(1933 * time.Second)},
-		{name: "429 naming a past date", rep: reply{429, retry("in -3600 s"), throttled}, want: waits(time.Second)},
-		{name: "429 naming no wait", rep: reply{429, nil, throttled}, want: waits(time.Second)},
-		{name: "429 naming a negative wait", rep: reply{429, retry("-5"), throttled}, want: waits(time.Second)},
-		{name: "429 naming junk", rep: reply{429, retry("soon"), throttled}, want: waits(time.Second)},
+		{name: "429 naming a past date", rep: reply{429, retry("in -3600 s"), throttled}, want: waits(10 * time.Minute)},
+		{name: "429 naming no wait", rep: reply{429, nil, throttled}, want: waits(10 * time.Minute)},
+		{name: "429 naming a negative wait", rep: reply{429, retry("-5"), throttled}, want: waits(10 * time.Minute)},
+		{name: "429 naming junk", rep: reply{429, retry("soon"), throttled}, want: waits(10 * time.Minute)},
 		{name: "429 with an HTML body", rep: reply{429, retry("60"), "<html>"}, want: waits(time.Minute)},
 		{name: "503 asking for 30 s", rep: reply{503, retry("30"), ""}, want: waits(30 * time.Second)},
 		{name: "503", rep: reply{503, nil, "upstream down"}, want: waits(time.Second)},
@@ -209,16 +209,15 @@ func TestEveryGrantReadsARefusalTheSameWay(t *testing.T) {
 	for kind, g := range grants {
 		for _, row := range rows {
 			t.Run(kind+"/"+row.name, func(t *testing.T) {
-				want, rep, slack := row.want, row.rep, time.Duration(0)
+				want, rep := row.want, row.rep
 				if kind == GrantCopilot && row.copilot != nil {
 					want = *row.copilot
 				}
+				f := newGrantFixture(t, g)
 				var secs int
 				if n, _ := fmt.Sscanf(rep.header["Retry-After"], "in %d s", &secs); n == 1 {
-					rep.header = retry(time.Now().Add(time.Duration(secs) * time.Second).UTC().Format(http.TimeFormat))
-					slack = min(5*time.Second, want.wait/2)
+					rep.header = retry(f.clock.now().Add(time.Duration(secs) * time.Second).UTC().Format(http.TimeFormat))
 				}
-				f := newGrantFixture(t, g)
 				f.end.answer(rep)
 
 				_, err := f.m.Refresh(f.cfg.Name)
@@ -240,11 +239,11 @@ func TestEveryGrantReadsARefusalTheSameWay(t *testing.T) {
 					}
 					return
 				}
-				f.advance(want.wait - slack - time.Millisecond)
+				f.advance(want.wait - time.Millisecond)
 				if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) || f.end.count() != want.posts {
 					t.Fatalf("asked again before %s: %v, %d requests", want.wait, err, f.end.count())
 				}
-				f.advance(slack + time.Millisecond)
+				f.advance(time.Millisecond)
 				if _, err := f.m.Refresh(f.cfg.Name); err != nil || f.end.count() != want.posts+1 {
 					t.Fatalf("not asked again after %s: %v, %d requests", want.wait, err, f.end.count())
 				}
@@ -281,21 +280,6 @@ type refusingDoer struct{}
 
 func (refusingDoer) Do(*http.Request) (*http.Response, error) {
 	return nil, errors.New("dial tcp: connection refused")
-}
-
-func TestASignInEndsARunningRetryAfter(t *testing.T) {
-	f := newTransientFixture(t, "")
-	f.end.answer(reply{429, map[string]string{"Retry-After": "1933"}, ""})
-	if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) {
-		t.Fatalf("err = %v", err)
-	}
-	if err := f.m.Register(f.cfg, Tokens{AccessToken: "A5", RefreshToken: "R5", ExpiresIn: 600}); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	f.end.answer(minted("A6", "R6"))
-	if got, err := f.m.Refresh(f.cfg.Name); err != nil || got != "A6" {
-		t.Fatalf("a refresh right after a sign-in = %q, %v; want A6", got, err)
-	}
 }
 
 func TestClassifyRefusal(t *testing.T) {

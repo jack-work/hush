@@ -31,7 +31,7 @@ func (p plaintextTokens) transientLatch(grant string) (class string, ok bool) {
 	classify := refusalClass
 	if status == 0 && code == "" {
 		status, code, network = legacyReasonFacts(p.relogin)
-		classify = busyClass
+		classify = retryClass
 	}
 	if grant == GrantCopilot && status == http.StatusUnauthorized {
 		return "", false

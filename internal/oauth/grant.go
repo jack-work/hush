@@ -95,18 +95,23 @@ func refusalTransient(status int, code string) bool {
 }
 
 func refusalClass(status int, code string) string {
-	if class := busyClass(status, code); class != "" {
+	if class := retryClass(status, code); class != "" {
 		return class
 	}
 	switch {
-	case status == http.StatusRequestTimeout || status == http.StatusTooEarly:
-		return strconv.Itoa(status)
 	case status >= 300 && status < 400:
 		return "redirect"
 	case status >= 400 && code == "":
 		return "no oauth error"
 	}
 	return ""
+}
+
+func retryClass(status int, code string) string {
+	if status == http.StatusRequestTimeout || status == http.StatusTooEarly {
+		return strconv.Itoa(status)
+	}
+	return busyClass(status, code)
 }
 
 func busyClass(status int, code string) string {

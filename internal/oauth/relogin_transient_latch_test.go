@@ -239,6 +239,8 @@ func TestTransientLatchDecision(t *testing.T) {
 		{"structured beats prose that sounds terminal", structured("token endpoint 400: invalid_grant", 429, ""), "429", ""},
 		{"structured terminal beats network words", structured("dial tcp: connection refused", 400, "invalid_grant"), "", ""},
 		{"legacy 429", legacyLatch("token endpoint 429: body of 0 bytes"), "429", ""},
+		{"legacy 408", legacyLatch("token endpoint 408: body of 0 bytes"), "408", ""},
+		{"legacy 425", legacyLatch("token endpoint 425: body of 0 bytes"), "425", ""},
 		{"legacy 503", legacyLatch("token endpoint 503: body of 13 bytes"), "5xx", ""},
 		{"legacy code", legacyLatch("token endpoint 400: slow_down"), "slow_down", ""},
 		{"legacy network", legacyLatch("dial tcp: connection refused"), "network", ""},

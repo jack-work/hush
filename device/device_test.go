@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ type loginRow struct {
 	Moved   string          `json:"code_location"`
 	HostOf  string          `json:"on_host_of"`
 	Refuse  string          `json:"refuse"`
+	Config  string          `json:"hush_toml"`
 	Answers []answer        `json:"answers"`
 	Cancel  int             `json:"cancel"`
 	Runs    int             `json:"runs"`
@@ -104,6 +106,13 @@ func TestLogin(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.Name, func(t *testing.T) {
 			dir := t.TempDir()
+			if row.Config != "" {
+				t.Setenv("HUSH_CONFIG_DIR", dir)
+				t.Setenv("HUSH_STATE_DIR", dir)
+				if err := os.WriteFile(filepath.Join(dir, "hush.toml"), []byte(row.Config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
@@ -128,6 +137,9 @@ func TestLogin(t *testing.T) {
 						return nil
 					},
 					Open: func(page string) { opened = page },
+				}
+				if row.Config != "" {
+					login.StateDir = ""
 				}
 				var tok Tokens
 				var err error

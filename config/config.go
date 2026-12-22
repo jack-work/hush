@@ -101,6 +101,8 @@ func configDir() (string, error) {
 	return defaultConfigDir()
 }
 
+func StateDir() (string, error) { return stateDir() }
+
 func stateDir() (string, error) {
 	if d := os.Getenv("HUSH_STATE_DIR"); d != "" {
 		return d, nil

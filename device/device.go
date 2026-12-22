@@ -85,11 +85,11 @@ func Countdown(out io.Writer) (show func(stops time.Time), done func()) {
 
 func (l Login) Run(ctx context.Context) (Tokens, error) {
 	if l.StateDir == "" {
-		cfg, err := config.Load()
+		dir, err := config.StateDir()
 		if err != nil {
 			return Tokens{}, err
 		}
-		l.StateDir = cfg.StateDir
+		l.StateDir = dir
 	}
 	if l.Client == nil {
 		l.Client = &http.Client{Timeout: 30 * time.Second}

@@ -80,6 +80,28 @@ func TestNoSignInStartsWhileItsTokenEndpointIsClosed(t *testing.T) {
 			return status, doc
 		})(t, oauth.AnthropicTokenURL)
 	})
+	t.Run("minter, device code", func(t *testing.T) {
+		r, _ := deviceRig(t, func(int64) string { return "pending" })
+		remote(r, func() (int, map[string]any) { return r.control("login-start", struct{}{}) })(t, r.cfg.Instances["copilot-work"].GitHubTokenURL)
+	})
+	t.Run("minter, device code, Copilot exchange closed", func(t *testing.T) {
+		r, _ := deviceRig(t, func(int64) string { return "pending" })
+		remote(r, func() (int, map[string]any) { return r.control("login-start", struct{}{}) })(t, r.cfg.Instances["copilot-work"].TokenURL)
+	})
+	t.Run("terminal, Copilot exchange closed", func(t *testing.T) {
+		r, l, out := loginRig(t)
+		base := r.ep.srv.URL
+		r.cfg.Instances["copilot-work"] = Instance{
+			Kind:           KindCopilot,
+			DeviceURL:      base + "/login/device/code",
+			GitHubTokenURL: base + "/login/oauth/access_token",
+			TokenURL:       base + "/copilot_internal/v2/token",
+			ClientID:       "Iv1.x",
+		}
+		l.Name = "copilot-work"
+		r.ep.setAnswer(func(int64, *http.Request) (int, string) { return 404, `{}` })
+		terminal(r, l, out)(t, r.cfg.Instances["copilot-work"].TokenURL)
+	})
 	t.Run("terminal, pasted code", func(t *testing.T) {
 		r, l, out := loginRig(t)
 		terminal(r, l, out)(t, l.Config.Instances[l.Name].TokenURL)

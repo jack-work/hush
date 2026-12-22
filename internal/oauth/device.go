@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -94,6 +95,10 @@ type DeviceAuth struct {
 	// Computing it from time.Now() on each call would silently extend the
 	// window every time it was consulted, so a code could never expire.
 	Expires time.Time `json:"-"`
+
+	issued time.Time
+	next   time.Time
+	slowed time.Duration
 }
 
 // Expiry is when the device code stops being usable.
@@ -160,6 +165,7 @@ func RequestDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, s
 	if da.DeviceCode == "" || da.UserCode == "" {
 		return nil, fmt.Errorf("device authorization: provider returned no device/user code")
 	}
+	da.issued = time.Now()
 	// Pin the deadline now, while "now" is when the code was issued.
 	if da.ExpiresIn > 0 {
 		da.Expires = time.Now().Add(time.Duration(da.ExpiresIn) * time.Second)
@@ -174,43 +180,150 @@ type oauthError struct {
 	Desc string `json:"error_description"`
 }
 
-// PollDeviceToken polls the token endpoint until the user approves, the code
-// expires, or ctx is cancelled.
-//
-// The poll fires IMMEDIATELY and then waits, rather than sleeping first: a
-// user who approves instantly should not pay a fixed interval for the
-// privilege.
-//
-// RFC 8628 defines the two errors that are not failures: authorization_pending
-// (keep waiting) and slow_down (keep waiting, but back off). Everything else
-// is terminal.
-func PollDeviceToken(ctx context.Context, doer httpDoer, tokenEndpoint, clientID string, da *DeviceAuth) (Tokens, error) {
-	interval := da.PollInterval()
-	deadline := da.Expiry()
+const deviceLoginMost = 10 * time.Minute
 
+func deviceWait(elapsed time.Duration) time.Duration {
+	switch {
+	case elapsed < time.Minute:
+		return 10 * time.Second
+	case elapsed < 3*time.Minute:
+		return 20 * time.Second
+	}
+	return 30 * time.Second
+}
+
+func (d *DeviceAuth) Stops() time.Time {
+	if most := d.issued.Add(deviceLoginMost); most.Before(d.Expiry()) {
+		return most
+	}
+	return d.Expiry()
+}
+
+func (d *DeviceAuth) NextPoll() time.Time {
+	if d.next.IsZero() {
+		return d.after(d.issued)
+	}
+	return d.next
+}
+
+func (d *DeviceAuth) after(now time.Time) time.Time {
+	return now.Add(max(deviceWait(now.Sub(d.issued)), d.PollInterval()) + d.slowed)
+}
+
+var ErrDeviceStopped = errors.New("oauth: not approved in time; stopped, nothing is running")
+
+type DevicePoller struct {
+	Cooldowns *Cooldowns
+	Client    *http.Client
+	Endpoint  string
+	ClientID  string
+	Waiting   func(*DeviceAuth)
+	Now       func() time.Time
+	Sleep     func(context.Context, time.Duration) error
+}
+
+func NewDevicePoller(c *Cooldowns, client *http.Client, endpoint, clientID string) *DevicePoller {
+	return &DevicePoller{Cooldowns: c, Client: client, Endpoint: endpoint, ClientID: clientID, Now: time.Now, Sleep: sleepFor}
+}
+
+func sleepFor(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (p *DevicePoller) Start(ctx context.Context, deviceEndpoint, scopes string) (*DeviceAuth, error) {
+	if err := p.Cooldowns.Check(p.Endpoint); err != nil {
+		return nil, err
+	}
+	da, err := RequestDeviceCode(ctx, p.Client, deviceEndpoint, p.ClientID, scopes)
+	if err != nil {
+		return nil, err
+	}
+	life := da.Expires.Sub(da.issued)
+	da.issued = p.Now()
+	da.Expires = da.issued.Add(life)
+	return da, nil
+}
+
+func (p *DevicePoller) Once(ctx context.Context, da *DeviceAuth) (Tokens, error) {
+	now := p.Now()
+	next := da.NextPoll()
+	if next.After(da.Stops()) || now.After(da.Stops()) {
+		return Tokens{}, ErrDeviceStopped
+	}
+	if now.Before(next) {
+		return Tokens{}, ErrDevicePending
+	}
+	tok, err := p.Cooldowns.Ask(p.Endpoint, p.Client, func(client *http.Client) (Tokens, error) {
+		return exchangeDeviceCode(ctx, client, p.Endpoint, p.ClientID, da.DeviceCode)
+	})
+	if err == nil {
+		return tok, nil
+	}
+	now = p.Now()
+	da.next = da.after(now)
+	switch code := grantErrCode(err); {
+	case byEndpoint(err):
+		if until := now.Add(p.Cooldowns.wait(p.Endpoint)); until.After(da.next) {
+			da.next = until
+		}
+		if da.next.After(da.Stops()) {
+			return Tokens{}, fmt.Errorf("%w; it would ask again after this sign-in has ended, so sign in again then", p.Cooldowns.closedError(p.Endpoint, err))
+		}
+	case code == "slow_down":
+		da.slowed += 5 * time.Second
+		da.next = da.after(now)
+	case code == "expired_token":
+		return Tokens{}, ErrDeviceExpired
+	case code == "access_denied":
+		return Tokens{}, ErrDeviceDenied
+	case ctx.Err() != nil:
+		return Tokens{}, ctx.Err()
+	case code != "" && code != "authorization_pending" && !isBackOffCode(code):
+		return Tokens{}, err
+	case code == "" && !errors.Is(err, ErrRefreshTransient):
+		return Tokens{}, err
+	}
+	return Tokens{}, ErrDevicePending
+}
+
+func WaitingLine(w io.Writer, rewrite bool, now func() time.Time) func(*DeviceAuth) {
+	var last time.Time
+	return func(da *DeviceAuth) {
+		at := now()
+		if !rewrite && at.Sub(last) < time.Minute {
+			return
+		}
+		last = at
+		left := max(da.Stops().Sub(at), 0).Round(time.Second)
+		line := fmt.Sprintf("Waiting for approval: %d min %d s left, stops by itself at %s.", int(left.Minutes()), int(left.Seconds())%60, da.Stops().Format("15:04"))
+		if rewrite {
+			fmt.Fprint(w, "\r\033[K"+line)
+			return
+		}
+		fmt.Fprintln(w, line)
+	}
+}
+
+func (p *DevicePoller) Wait(ctx context.Context, da *DeviceAuth) (Tokens, error) {
 	for {
-		if time.Now().After(deadline) {
-			return Tokens{}, fmt.Errorf("device code expired before it was approved")
+		if next := da.NextPoll(); !next.After(da.Stops()) {
+			if err := p.Sleep(ctx, next.Sub(p.Now())); err != nil {
+				return Tokens{}, err
+			}
 		}
-
-		tok, err := exchangeDeviceCode(ctx, doer, tokenEndpoint, clientID, da.DeviceCode)
-		switch {
-		case err == nil:
-			return tok, nil
-		case isPending(err):
-			// keep waiting
-		case isSlowDown(err):
-			interval += 5 * time.Second
-		default:
-			return Tokens{}, err
+		tok, err := p.Once(ctx, da)
+		if !errors.Is(err, ErrDevicePending) {
+			return tok, err
 		}
-
-		timer := time.NewTimer(interval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return Tokens{}, ctx.Err()
-		case <-timer.C:
+		if p.Waiting != nil {
+			p.Waiting(da)
 		}
 	}
 }
@@ -224,11 +337,9 @@ func (e *deviceGrantError) Error() string {
 	return e.code + ": " + e.desc
 }
 
-func isPending(err error) bool  { return grantErrCode(err) == "authorization_pending" }
-func isSlowDown(err error) bool { return grantErrCode(err) == "slow_down" }
-
 func grantErrCode(err error) string {
-	if e, ok := err.(*deviceGrantError); ok {
+	var e *deviceGrantError
+	if errors.As(err, &e) {
 		return e.code
 	}
 	return ""
@@ -250,7 +361,7 @@ func exchangeDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, 
 
 	resp, err := doer.Do(req)
 	if err != nil {
-		return Tokens{}, err
+		return Tokens{}, fmt.Errorf("%w: token endpoint unreachable: %v", ErrRefreshTransient, err)
 	}
 	defer resp.Body.Close()
 
@@ -262,8 +373,12 @@ func exchangeDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, 
 		Error        string `json:"error"`
 		ErrorDesc    string `json:"error_description"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return Tokens{}, fmt.Errorf("token endpoint: HTTP %d: %w", resp.StatusCode, err)
+	decodeErr := json.NewDecoder(resp.Body).Decode(&body)
+	if body.Error == "" && (resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests) {
+		return Tokens{}, fmt.Errorf("%w: token endpoint: HTTP %d", ErrRefreshTransient, resp.StatusCode)
+	}
+	if decodeErr != nil {
+		return Tokens{}, fmt.Errorf("token endpoint: HTTP %d: %w", resp.StatusCode, decodeErr)
 	}
 	if body.Error != "" {
 		return Tokens{}, &deviceGrantError{code: body.Error, desc: body.ErrorDesc}
@@ -289,40 +404,3 @@ var (
 	ErrDeviceExpired = errors.New("oauth: device code expired")
 	ErrDeviceDenied  = errors.New("oauth: device authorization denied")
 )
-
-// PollDeviceTokenFor polls like PollDeviceToken but for at most wait, then
-// returns ErrDevicePending. A slow_down widens da.Interval, so the next
-// slice keeps the wider interval.
-func PollDeviceTokenFor(ctx context.Context, doer httpDoer, tokenEndpoint, clientID string, da *DeviceAuth, wait time.Duration) (Tokens, error) {
-	stop := time.Now().Add(wait)
-	for {
-		if time.Now().After(da.Expiry()) {
-			return Tokens{}, ErrDeviceExpired
-		}
-		tok, err := exchangeDeviceCode(ctx, doer, tokenEndpoint, clientID, da.DeviceCode)
-		switch {
-		case err == nil:
-			return tok, nil
-		case isPending(err):
-		case isSlowDown(err):
-			da.Interval = int(da.PollInterval()/time.Second) + 5
-		case grantErrCode(err) == "expired_token":
-			return Tokens{}, ErrDeviceExpired
-		case grantErrCode(err) == "access_denied":
-			return Tokens{}, ErrDeviceDenied
-		default:
-			return Tokens{}, err
-		}
-		next := time.Now().Add(da.PollInterval())
-		if next.After(stop) {
-			return Tokens{}, ErrDevicePending
-		}
-		timer := time.NewTimer(time.Until(next))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return Tokens{}, ctx.Err()
-		case <-timer.C:
-		}
-	}
-}

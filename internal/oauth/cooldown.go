@@ -359,6 +359,13 @@ func wholeSecond(t time.Time) time.Time {
 	return t
 }
 
+func (c *Cooldowns) closedError(endpoint string, met error) error {
+	if err := c.Check(endpoint); err != nil {
+		return err
+	}
+	return met
+}
+
 func (c *Cooldowns) wait(endpoint string) time.Duration {
 	key := endpointKey(endpoint)
 	if key == "" {

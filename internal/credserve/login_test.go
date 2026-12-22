@@ -156,6 +156,9 @@ func TestCopilotLoginRunsTheDeviceFlowAndMintsASession(t *testing.T) {
 		}
 	})
 	l.ReadCode = func(string) (string, error) { t.Fatal("the device flow asked for a code"); return "", nil }
+	now := time.Now()
+	l.Now = func() time.Time { return now }
+	l.Sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
 	if err := l.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}

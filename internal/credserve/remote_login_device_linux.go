@@ -13,15 +13,11 @@ import (
 	"github.com/jack-work/hush/internal/oauth"
 )
 
-// A remote copilot sign-in runs GitHub's device flow here, on the minter:
-// login-start returns the verification URI and user code, and login-complete
-// polls GitHub for at most completePollWait per call. The GitHub token is
-// born here and never leaves; callers carry only the URI, the code and an
-// opaque handle.
-const maxDeviceLife = 900 * time.Second
-
-// completePollWait bounds one login-complete call (a var for tests).
-var completePollWait = 30 * time.Second
+func (s *Server) devicePoller(in Instance) *oauth.DevicePoller {
+	p := oauth.NewDevicePoller(s.mgr.Cooldowns(), s.loginClient(), in.GitHubTokenURL, in.ClientID)
+	p.Now = s.Now
+	return p
+}
 
 func (s *Server) loginClient() *http.Client {
 	if s.LoginClient != nil {
@@ -52,6 +48,11 @@ func (s *Server) startDeviceLogin(w http.ResponseWriter, r *http.Request, name s
 		writeError(w, 429, "rate_limited", "credential operation paced")
 		return
 	}
+	if err := s.mgr.Cooldowns().Check(in.TokenURL); err != nil {
+		s.mu.Unlock()
+		s.writeOperationError(w, name, err)
+		return
+	}
 	if err := s.mgr.BeginLogin(name); err != nil {
 		s.mu.Unlock()
 		s.writeOperationError(w, name, err)
@@ -74,27 +75,28 @@ func (s *Server) startDeviceLogin(w http.ResponseWriter, r *http.Request, name s
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	da, err := oauth.RequestDeviceCode(ctx, s.loginClient(), in.DeviceURL, in.ClientID, in.Scopes)
+	da, err := s.devicePoller(in).Start(ctx, in.DeviceURL, in.Scopes)
 	if err != nil || da.DeviceCode == "" || da.UserCode == "" || da.VerificationURI == "" {
 		s.mu.Lock()
 		delete(s.pending, name)
 		s.mgr.CancelLogin(name)
 		s.mu.Unlock()
 		s.logger.Printf("cred: %s: device code request failed", name)
+		var cooling *oauth.CoolingError
+		if errors.As(err, &cooling) {
+			s.writeCredentialFailure(w, name, err)
+			return
+		}
 		writeError(w, 502, "login_failed", "device code request failed")
 		return
 	}
-	expires := da.Expiry()
-	if limit := s.Now().Add(maxDeviceLife); expires.After(limit) {
-		expires = limit
-	}
-	da.Expires = expires
+	expires := da.Stops()
 
 	s.mu.Lock()
 	pending.device = da
 	pending.expires = expires
 	pending.completing = false
-	pending.timer = time.AfterFunc(time.Until(expires), func() {
+	pending.timer = time.AfterFunc(expires.Sub(s.Now()), func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.pending[name] == pending && !pending.completing {
@@ -112,7 +114,7 @@ func (s *Server) startDeviceLogin(w http.ResponseWriter, r *http.Request, name s
 		"handle":           handle,
 		"verification_uri": da.VerificationURI,
 		"user_code":        da.UserCode,
-		"expires_in":       int(time.Until(expires).Seconds()),
+		"expires_in":       int(expires.Sub(s.Now()).Seconds()),
 	})
 }
 
@@ -139,16 +141,17 @@ func (s *Server) completeDeviceLogin(w http.ResponseWriter, r *http.Request, nam
 	pending.completing = true
 	s.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(r.Context(), completePollWait+15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	gh, err := oauth.PollDeviceTokenFor(ctx, s.loginClient(), in.GitHubTokenURL, in.ClientID, pending.device, completePollWait)
+	gh, err := s.devicePoller(in).Once(ctx, pending.device)
 	if errors.Is(err, oauth.ErrDevicePending) {
+		next := pending.device.NextPoll()
 		s.mu.Lock()
 		pending.completing = false
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "pending"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "pending", "next_poll_in": max(int(next.Sub(s.Now()).Seconds()), 0), "expires_in": max(int(pending.expires.Sub(s.Now()).Seconds()), 0)})
 		return
 	}
 
@@ -158,13 +161,18 @@ func (s *Server) completeDeviceLogin(w http.ResponseWriter, r *http.Request, nam
 	if err != nil {
 		s.mgr.CancelLogin(name)
 	}
+	cooling, cooled := oauth.EndpointWait(err)
 	switch {
-	case errors.Is(err, oauth.ErrDeviceExpired):
+	case errors.Is(err, oauth.ErrDeviceExpired), errors.Is(err, oauth.ErrDeviceStopped):
 		writeError(w, 400, "login_expired", "the device code expired")
 		return
 	case errors.Is(err, oauth.ErrDeviceDenied):
 		s.logger.Printf("cred: %s: remote device sign-in denied", name)
 		writeError(w, 400, "invalid_login", "the sign-in was denied")
+		return
+	case cooled:
+		s.logger.Printf("cred: %s: remote device sign-in ended by the token endpoint's wait", name)
+		writeError(w, http.StatusServiceUnavailable, "endpoint_cooling", cooling.Error())
 		return
 	case err != nil:
 		s.logger.Printf("cred: %s: remote device sign-in failed", name)

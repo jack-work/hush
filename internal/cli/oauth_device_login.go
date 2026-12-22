@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jack-work/hush/client"
+	"github.com/jack-work/hush/device"
 	"github.com/jack-work/hush/internal/oauth"
 )
 
@@ -74,23 +75,19 @@ func runOAuthDeviceLogin(cmd *cobra.Command, args []string) error {
 			"use `hush oauth login` (authorization code) instead", issuer)
 	}
 
-	da, err := oauth.RequestDeviceCode(ctx, httpc, disco.DeviceAuthorizationEndpoint, clientID, scopes)
-	if err != nil {
-		return err
+	login := device.Login{
+		DeviceURL: disco.DeviceAuthorizationEndpoint,
+		TokenURL:  disco.TokenEndpoint,
+		ClientID:  clientID,
+		Scopes:    scopes,
+		StateDir:  cfg.StateDir,
+		Client:    httpc,
+		Out:       os.Stderr,
 	}
-
-	target := da.VerificationURIComplete
-	if target == "" {
-		target = da.VerificationURI
-	}
-	fmt.Fprintf(os.Stderr, "\n  Open:  %s\n  Code:  %s\n\n", target, da.UserCode)
 	if !noBrowser {
-		openBrowser(target)
+		login.Open = openBrowser
 	}
-	fmt.Fprintf(os.Stderr, "waiting for approval (expires %s)…\n",
-		da.Expiry().Format(time.Kitchen))
-
-	toks, err := oauth.PollDeviceToken(ctx, httpc, disco.TokenEndpoint, clientID, da)
+	toks, err := login.Run(ctx)
 	if err != nil {
 		return err
 	}

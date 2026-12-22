@@ -29,6 +29,8 @@ type Login struct {
 	ReadCode func(prompt string) (string, error)
 	Out      io.Writer
 	Listen   func(string, string) (net.Listener, error)
+	Now      func() time.Time
+	Sleep    func(context.Context, time.Duration) error
 }
 
 func (l *Login) Run(ctx context.Context) (result error) {
@@ -184,7 +186,16 @@ func (l *Login) pasted(p oauth.Provider, pkce oauth.PKCE, state string) (string,
 func (l *Login) copilot(ctx context.Context, in Instance) (oauth.Tokens, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	da, err := oauth.RequestDeviceCode(ctx, l.Client, in.DeviceURL, in.ClientID, in.Scopes)
+	cooldowns := oauth.OpenCooldowns(l.StateDir, discardLogger())
+	if err := cooldowns.Check(in.TokenURL); err != nil {
+		return oauth.Tokens{}, err
+	}
+	poller := oauth.NewDevicePoller(cooldowns, l.Client, in.GitHubTokenURL, in.ClientID)
+	if l.Sleep != nil {
+		poller.Now, poller.Sleep = l.Now, l.Sleep
+	}
+	poller.Waiting = oauth.WaitingLine(l.Out, false, poller.Now)
+	da, err := poller.Start(ctx, in.DeviceURL, in.Scopes)
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
@@ -193,7 +204,7 @@ func (l *Login) copilot(ctx context.Context, in Instance) (oauth.Tokens, error) 
 		target = da.VerificationURI
 	}
 	fmt.Fprintf(l.Out, "Open %s and enter %s\n", target, da.UserCode)
-	gh, err := oauth.PollDeviceToken(ctx, l.Client, in.GitHubTokenURL, in.ClientID, da)
+	gh, err := poller.Wait(ctx, da)
 	if err != nil {
 		return oauth.Tokens{}, err
 	}

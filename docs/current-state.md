@@ -219,7 +219,13 @@ A token file with no `grant` is `refresh_token`. The module leaves
    an `exec` instance runs its command.
 5. Sign-in: `/login-start/<name>` returns an authorize URL and a one-use
    handle (Copilot: a device code); `/login-complete/<name>` takes the handle
-   and the code. One operation per credential at a time (409
+   and the code. For a device code it asks GitHub only when a poll is due and
+   otherwise answers 202 `pending` at once, with `next_poll_in` and
+   `expires_in` in seconds; a device sign-in ends after ten minutes. While a
+   token endpoint has told hush to wait, a sign-in there is refused with 503
+   `endpoint_cooling` and the time; a Copilot sign-in checks GitHub's and the
+   Copilot token endpoint. A refresh or sign-in that meets the 429 itself
+   gets the same answer. One operation per credential at a time (409
    `operation_busy`), paced (429 `rate_limited`).
 6. `/status`, admin socket only: per instance `kind`, `state` (`ok`,
    `unminted`, `stale`, `failing`), `expires_at`, `since`, `reason`.

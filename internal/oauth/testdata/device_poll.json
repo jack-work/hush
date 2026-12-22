@@ -1,0 +1,17 @@
+[
+  {"name": "never approved, a code that lives longer", "life": 900, "printed": ["\r\u001b[KWaiting for approval: 9 min 50 s left, stops by itself at ", "\r\u001b[KWaiting for approval: 9 min 0 s left", "\r\u001b[KWaiting for approval: 0 min 30 s left"], "terminal": true, "want": [10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480, 510, 540, 570, 600], "error": "nothing is running"},
+  {"name": "never approved, no terminal", "life": 900, "printed": ["Waiting for approval: 9 min 50 s left"], "want": [10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480, 510, 540, 570, 600], "error": "nothing is running"},
+  {"name": "approved at 45 s", "life": 600, "approved": 45, "want": [10, 20, 30, 40, 50], "error": ""},
+  {"name": "the code ends at 300 s", "life": 300, "terminal": true, "printed": ["Waiting for approval: 4 min 50 s left"], "want": [10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 210, 240, 270, 300], "error": "nothing is running"},
+  {"name": "a longer interval from the server", "life": 900, "interval": 60, "want": [60, 120, 180, 240, 300, 360, 420, 480, 540, 600], "error": "nothing is running"},
+  {"name": "slow_down once", "life": 900, "answers": [{"status": 400, "body": "{\"error\":\"slow_down\"}"}], "want": [10, 25, 40, 55, 70, 95, 120, 145, 170, 195, 230, 265, 300, 335, 370, 405, 440, 475, 510, 545, 580], "error": "nothing is running"},
+  {"name": "429 that ends before the code", "life": 900, "answers": [{"status": 429, "retry_after": "100"}], "want": [10, 110, 130, 150, 170, 190, 220, 250, 280, 310, 340, 370, 400, 430, 460, 490, 520, 550, 580], "error": "nothing is running"},
+  {"name": "429 that outlives the code", "life": 900, "answers": [{"status": 429, "retry_after": "1933"}], "want": [10], "error": "next try at"},
+  {"name": "the endpoint is closed at the start", "life": 900, "closed": 60, "no_code": true, "want": [], "error": "next try at"},
+  {"name": "denied", "life": 900, "answers": [{"status": 400, "body": "{\"error\":\"access_denied\"}"}], "want": [10], "error": "denied"},
+  {"name": "the server says the code expired", "life": 900, "answers": [{"status": 400, "body": "{\"error\":\"expired_token\"}"}], "want": [10], "error": "expired"},
+  {"name": "an unknown refusal ends it", "life": 900, "answers": [{"status": 400, "body": "{\"error\":\"invalid_grant\"}"}], "want": [10], "error": "invalid_grant"},
+  {"name": "a server error and a dropped connection are waited out", "life": 900, "approved": 25, "answers": [{"status": 502}, {"status": 0, "drop": true}], "want": [10, 20, 30], "error": ""},
+  {"name": "cancelled while waiting", "life": 900, "cancel": 25, "want": [10, 20], "error": "context canceled"},
+  {"name": "asked every second for 30 s", "life": 900, "once": 30, "want": [10, 20, 30], "error": "pending"}
+]

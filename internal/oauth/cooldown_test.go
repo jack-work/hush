@@ -5,7 +5,6 @@ package oauth
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -59,21 +58,6 @@ type coolRow struct {
 	Latched     []string         `json:"latched"`
 	Files       []string         `json:"files"`
 	Logged      int              `json:"logged"`
-}
-
-func loadRows[T any](t *testing.T, path string) []T {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var rows []T
-	if err := dec.Decode(&rows); err != nil {
-		t.Fatalf("%s: %v", path, err)
-	}
-	return rows
 }
 
 type coolTimer struct {

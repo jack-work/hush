@@ -44,6 +44,8 @@ func deviceRig(t *testing.T, polls func(n int64) string) (*rig, *atomic.Int64) {
 				return 200, `{"error":"expired_token"}`
 			case "slow":
 				return 200, `{"error":"slow_down"}`
+			case "busy":
+				return 429, `{}`
 			}
 			return 200, `{"error":"authorization_pending"}`
 		case "/copilot_internal/v2/token":
@@ -51,9 +53,6 @@ func deviceRig(t *testing.T, polls func(n int64) string) (*rig, *atomic.Int64) {
 		}
 		return 404, `{}`
 	})
-	old := completePollWait
-	completePollWait = 1500 * time.Millisecond
-	t.Cleanup(func() { completePollWait = old })
 	return r, &pollN
 }
 
@@ -77,7 +76,7 @@ func (r *rig) control(path string, body any) (int, map[string]any) {
 }
 
 func TestDeviceLoginStartsPendsThenSignsIn(t *testing.T) {
-	r, _ := deviceRig(t, func(n int64) string {
+	r, polled := deviceRig(t, func(n int64) string {
 		if n <= 3 {
 			return "pending"
 		}
@@ -87,7 +86,7 @@ func TestDeviceLoginStartsPendsThenSignsIn(t *testing.T) {
 	if status != 200 || start["status"] != "started" || start["verification_uri"] != "https://github.com/login/device" || start["user_code"] != "ABCD-1234" {
 		t.Fatalf("start: %d %v", status, start)
 	}
-	if exp, _ := start["expires_in"].(float64); exp < 800 || exp > 900 {
+	if exp, _ := start["expires_in"].(float64); exp < 590 || exp > 600 {
 		t.Fatalf("expires_in %v", start["expires_in"])
 	}
 	handle, _ := start["handle"].(string)
@@ -101,7 +100,11 @@ func TestDeviceLoginStartsPendsThenSignsIn(t *testing.T) {
 	if status != http.StatusAccepted || doc["status"] != "pending" {
 		t.Fatalf("first complete: %d %v", status, doc)
 	}
-	for i := 0; i < 5 && status == http.StatusAccepted; i++ {
+	if wait, _ := doc["next_poll_in"].(float64); polled.Load() != 0 || wait < 8 || wait > 10 {
+		t.Fatalf("asked %d times before the first poll was due, next in %v s", polled.Load(), wait)
+	}
+	for i := 1; i <= 5 && status == http.StatusAccepted; i++ {
+		r.skew(time.Duration(i) * 10 * time.Second)
 		status, doc = r.control("login-complete", map[string]string{"handle": handle})
 	}
 	if status != 200 || doc["status"] != "signed-in" {
@@ -126,6 +129,7 @@ func TestDeviceLoginDeniedExpiredAndBadHandle(t *testing.T) {
 		if status, doc := r.control("login-complete", map[string]string{"handle": "not-the-handle-0123456789"}); status != 400 || doc["error"] != "invalid_handle" {
 			t.Fatalf("%s: wrong handle: %d %v", tc.answer, status, doc)
 		}
+		r.skew(10 * time.Second)
 		if status, doc := r.control("login-complete", map[string]string{"handle": handle}); status != 400 || doc["error"] != tc.want {
 			t.Fatalf("%s: got %d %v, want 400 %s", tc.answer, status, doc, tc.want)
 		}
@@ -147,12 +151,32 @@ func TestDeviceLoginRejectsACodeAndHonoursSlowDown(t *testing.T) {
 	if status, _ := r.control("login-complete", map[string]string{"handle": handle, "code": "x"}); status != 400 {
 		t.Fatalf("a code on a device sign-in: %d", status)
 	}
-	if status, _ := r.control("login-complete", map[string]string{"handle": handle}); status != http.StatusAccepted {
-		t.Fatalf("pending: %d", status)
+	for _, at := range []struct {
+		second int
+		polls  int64
+	}{{9, 0}, {11, 1}, {24, 1}, {27, 2}} {
+		r.skew(time.Duration(at.second) * time.Second)
+		if status, _ := r.control("login-complete", map[string]string{"handle": handle}); status != http.StatusAccepted {
+			t.Fatalf("at %d s: %d", at.second, status)
+		}
+		if n := polls.Load(); n != at.polls {
+			t.Fatalf("at %d s: asked %d times, want %d", at.second, n, at.polls)
+		}
 	}
-	// slow_down widened the interval to 6 s, so a 1.5 s call polls once.
-	if n := polls.Load(); n != 1 {
-		t.Fatalf("polled %d times after a slow_down inside one 1.5 s call", n)
+}
+
+func TestADeviceSignInEndedByAWaitSaysWhenToTryAgain(t *testing.T) {
+	r, polled := deviceRig(t, func(int64) string { return "busy" })
+	_, start := r.control("login-start", struct{}{})
+	handle, _ := start["handle"].(string)
+	r.skew(10 * time.Second)
+	status, doc := r.control("login-complete", map[string]string{"handle": handle})
+	reason, _ := doc["reason"].(string)
+	if status != http.StatusServiceUnavailable || doc["error"] != "endpoint_cooling" || !strings.Contains(reason, "next try at") {
+		t.Fatalf("a sign-in the 429 outlives answered %d %v, want endpoint_cooling with the next try", status, doc)
+	}
+	if n := polled.Load(); n != 1 {
+		t.Fatalf("asked %d times, want 1", n)
 	}
 }
 

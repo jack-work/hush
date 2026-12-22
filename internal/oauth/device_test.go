@@ -8,18 +8,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // fakeIDP is a minimal RFC 8628 provider: it hands out a device code, then
 // answers authorization_pending until told the user approved.
 type fakeIDP struct {
-	mu        sync.Mutex
-	approved  bool
-	polls     int
-	slowDowns int
-	srv       *httptest.Server
-	clientID  string
+	mu       sync.Mutex
+	approved bool
+	srv      *httptest.Server
+	clientID string
 }
 
 func newFakeIDP(t *testing.T) *fakeIDP {
@@ -59,15 +56,9 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		f.mu.Lock()
-		f.polls++
-		n, approved, slow := f.polls, f.approved, f.slowDowns
+		approved := f.approved
 		f.mu.Unlock()
 
-		if slow > 0 && n <= slow {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "slow_down"})
-			return
-		}
 		if !approved {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "authorization_pending"})
@@ -144,24 +135,13 @@ func TestDeviceCodeRequestAndApproval(t *testing.T) {
 	if da.UserCode != "WDJB-MJHT" || da.VerificationURIComplete == "" {
 		t.Fatalf("device auth = %+v", da)
 	}
-
-	// Approve almost immediately; the poll must notice quickly rather than
-	// sleeping a full interval first.
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		f.approve()
-	}()
-
-	start := time.Now()
-	toks, err := PollDeviceToken(ctx, http.DefaultClient, d.TokenEndpoint, "herald", da)
+	f.approve()
+	toks, err := exchangeDeviceCode(ctx, http.DefaultClient, d.TokenEndpoint, "herald", da.DeviceCode)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if toks.AccessToken != "at-123" || toks.RefreshToken != "rt-456" {
 		t.Errorf("tokens = %+v", toks)
-	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
-		t.Errorf("took %s to notice approval — is it sleeping before the first poll?", elapsed)
 	}
 }
 
@@ -178,69 +158,5 @@ func TestUnknownClientGivesAnActionableError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "registered") {
 		t.Errorf("error should hint at client registration, got: %v", err)
-	}
-}
-
-// slow_down means keep waiting with a longer gap — not an error.
-func TestSlowDownBacksOffRatherThanFailing(t *testing.T) {
-	f := newFakeIDP(t)
-	f.mu.Lock()
-	f.slowDowns = 2
-	f.approved = true
-	f.mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	d, _ := Discover(ctx, http.DefaultClient, f.srv.URL)
-	da, err := RequestDeviceCode(ctx, http.DefaultClient, d.DeviceAuthorizationEndpoint, "herald", "openid")
-	if err != nil {
-		t.Fatal(err)
-	}
-	toks, err := PollDeviceToken(ctx, http.DefaultClient, d.TokenEndpoint, "herald", da)
-	if err != nil {
-		t.Fatalf("slow_down should not be terminal: %v", err)
-	}
-	if toks.AccessToken == "" {
-		t.Error("no token after backing off")
-	}
-}
-
-func TestExpiredDeviceCodeStopsPolling(t *testing.T) {
-	f := newFakeIDP(t)
-	ctx := context.Background()
-	d, _ := Discover(ctx, http.DefaultClient, f.srv.URL)
-	da, _ := RequestDeviceCode(ctx, http.DefaultClient, d.DeviceAuthorizationEndpoint, "herald", "openid")
-
-	// A code whose deadline has already passed must not be polled at all.
-	past := *da
-	past.Expires = time.Now().Add(-time.Second)
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := PollDeviceToken(ctx, http.DefaultClient, d.TokenEndpoint, "herald", &past)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "expired") {
-			t.Fatalf("expected an expiry error, got %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("poll did not stop on an expired device code")
-	}
-}
-
-func TestPollHonoursContextCancellation(t *testing.T) {
-	f := newFakeIDP(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	d, _ := Discover(ctx, http.DefaultClient, f.srv.URL)
-	da, _ := RequestDeviceCode(ctx, http.DefaultClient, d.DeviceAuthorizationEndpoint, "herald", "openid")
-
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		cancel()
-	}()
-	if _, err := PollDeviceToken(ctx, http.DefaultClient, d.TokenEndpoint, "herald", da); err == nil {
-		t.Fatal("cancellation should stop the poll")
 	}
 }

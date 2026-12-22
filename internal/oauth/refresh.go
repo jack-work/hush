@@ -183,7 +183,7 @@ func (m *Manager) finish(op *refreshOp, st *configState, result string, err erro
 const (
 	refreshBackoffBase = time.Second
 	refreshBackoffMax  = 5 * time.Minute
-	retryAfterCeiling  = refreshBackoffMax
+	retryAfterCeiling  = 24 * time.Hour
 )
 
 func nextRefreshBackoff(cur time.Duration) time.Duration {

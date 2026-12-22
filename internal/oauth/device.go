@@ -294,15 +294,20 @@ func (p *DevicePoller) Once(ctx context.Context, da *DeviceAuth) (Tokens, error)
 }
 
 func WaitingLine(w io.Writer, rewrite bool, now func() time.Time) func(*DeviceAuth) {
+	show := TimeLeftLine(w, rewrite, now)
+	return func(da *DeviceAuth) { show(da.Stops()) }
+}
+
+func TimeLeftLine(w io.Writer, rewrite bool, now func() time.Time) func(stops time.Time) {
 	var last time.Time
-	return func(da *DeviceAuth) {
+	return func(stops time.Time) {
 		at := now()
 		if !rewrite && at.Sub(last) < time.Minute {
 			return
 		}
 		last = at
-		left := max(da.Stops().Sub(at), 0).Round(time.Second)
-		line := fmt.Sprintf("Waiting for approval: %d min %d s left, stops by itself at %s.", int(left.Minutes()), int(left.Seconds())%60, da.Stops().Format("15:04"))
+		left := max(stops.Sub(at), 0).Round(time.Second)
+		line := fmt.Sprintf("Waiting for approval: %d min %d s left, stops by itself at %s.", int(left.Minutes()), int(left.Seconds())%60, stops.Format("15:04"))
 		if rewrite {
 			fmt.Fprint(w, "\r\033[K"+line)
 			return
@@ -336,6 +341,8 @@ func (e *deviceGrantError) Error() string {
 	}
 	return e.code + ": " + e.desc
 }
+
+func DeviceErrorCode(err error) string { return grantErrCode(err) }
 
 func grantErrCode(err error) string {
 	var e *deviceGrantError

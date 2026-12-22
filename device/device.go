@@ -9,12 +9,15 @@ package device
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/term"
 
@@ -30,7 +33,14 @@ type Login struct {
 	StateDir  string
 	Client    *http.Client
 	Out       io.Writer
+	Check     func(Prompt) error
 	Open      func(url string)
+}
+
+type Prompt struct {
+	URI         string
+	URIComplete string
+	UserCode    string
 }
 
 type Tokens struct {
@@ -46,6 +56,20 @@ var (
 )
 
 type Cooling = oauth.CoolingError
+
+func Code(err error) string { return oauth.DeviceErrorCode(err) }
+
+func Countdown(out io.Writer) (show func(stops time.Time), done func()) {
+	file, ok := out.(*os.File)
+	if ok && term.IsTerminal(int(file.Fd())) {
+		return oauth.TimeLeftLine(out, true, time.Now), func() { fmt.Fprintln(out) }
+	}
+	return oauth.TimeLeftLine(out, false, time.Now), func() {}
+}
+
+func (p Prompt) unprintable() bool {
+	return strings.ContainsFunc(p.URI+p.URIComplete+p.UserCode, func(r rune) bool { return !unicode.IsPrint(r) })
+}
 
 func (l Login) Run(ctx context.Context) (Tokens, error) {
 	if l.StateDir == "" {
@@ -66,22 +90,28 @@ func (l Login) Run(ctx context.Context) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, err
 	}
-	target := da.VerificationURIComplete
+	asked := Prompt{URI: da.VerificationURI, URIComplete: da.VerificationURIComplete, UserCode: da.UserCode}
+	if asked.unprintable() {
+		return Tokens{}, errors.New("device: the server's sign-in address or code holds a control character; it was not shown and nothing is running")
+	}
+	if l.Check != nil {
+		if err := l.Check(asked); err != nil {
+			return Tokens{}, err
+		}
+	}
+	target := asked.URIComplete
 	if target == "" {
-		target = da.VerificationURI
+		target = asked.URI
 	}
 	fmt.Fprintf(l.Out, "\n  Open:  %s\n  Code:  %s\n\n", target, da.UserCode)
 	if l.Open != nil {
 		l.Open(target)
 	}
-	file, ok := l.Out.(*os.File)
-	terminal := ok && term.IsTerminal(int(file.Fd()))
-	poller.Waiting = oauth.WaitingLine(l.Out, terminal, time.Now)
+	show, done := Countdown(l.Out)
+	poller.Waiting = func(da *oauth.DeviceAuth) { show(da.Stops()) }
 	poller.Waiting(da)
 	tok, err := poller.Wait(ctx, da)
-	if terminal {
-		fmt.Fprintln(l.Out)
-	}
+	done()
 	if err != nil {
 		return Tokens{}, err
 	}

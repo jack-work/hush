@@ -203,7 +203,7 @@ three packages for the agent:
 client.New()          // talk to a running agent: Decrypt, Encrypt, OAuth*
 managed.New(opts)     // embed me: your own identity, agent and dirs
 config.Dirs{...}      // pin where all of it lives
-device.Login{...}     // a device sign-in that polls slowly and stops by itself
+device.Login{...}     // a device sign-in that polls slowly and stops by itself; Check may refuse its address
 ```
 
 five more for identity, under the contracts in [docs/identity-contracts.md](docs/identity-contracts.md):

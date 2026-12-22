@@ -1,0 +1,145 @@
+package device
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+type answer struct {
+	Status     int             `json:"status"`
+	Body       json.RawMessage `json:"body"`
+	RetryAfter string          `json:"retry_after"`
+}
+
+type loginRow struct {
+	Name    string          `json:"name"`
+	Code    json.RawMessage `json:"code"`
+	Refuse  string          `json:"refuse"`
+	Answers []answer        `json:"answers"`
+	Cancel  int             `json:"cancel"`
+	Runs    int             `json:"runs"`
+	Want    struct {
+		Prompt    *Prompt  `json:"prompt"`
+		Codes     int      `json:"codes"`
+		Polls     []int    `json:"polls"`
+		Error     string   `json:"error"`
+		ErrorCode string   `json:"error_code"`
+		Is        string   `json:"is"`
+		Printed   []string `json:"printed"`
+		Silent    bool     `json:"silent"`
+	} `json:"want"`
+}
+
+type server struct {
+	row   loginRow
+	start time.Time
+	codes int
+	polls []int
+}
+
+func (s *server) RoundTrip(r *http.Request) (*http.Response, error) {
+	reply := func(a answer) *http.Response {
+		h := http.Header{}
+		if a.RetryAfter != "" {
+			h.Set("Retry-After", a.RetryAfter)
+		}
+		return &http.Response{StatusCode: a.Status, Header: h, Body: io.NopCloser(bytes.NewReader(a.Body)), Request: r}
+	}
+	if r.URL.Path == "/device" {
+		s.codes++
+		return reply(answer{Status: http.StatusOK, Body: s.row.Code}), nil
+	}
+	s.polls = append(s.polls, int(time.Since(s.start)/time.Second))
+	if len(s.row.Answers) == 0 {
+		return reply(answer{Status: http.StatusBadRequest, Body: []byte(`{"error":"authorization_pending"}`)}), nil
+	}
+	a := s.row.Answers[0]
+	s.row.Answers = s.row.Answers[1:]
+	return reply(a), nil
+}
+
+func TestLogin(t *testing.T) {
+	raw, err := os.ReadFile("testdata/login.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []loginRow
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rows); err != nil {
+		t.Fatal(err)
+	}
+	ends := map[string]error{"denied": ErrDenied, "expired": ErrExpired, "stopped": ErrStopped, "cancelled": context.Canceled}
+	for _, row := range rows {
+		t.Run(row.Name, func(t *testing.T) {
+			dir := t.TempDir()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if row.Cancel != 0 {
+					defer time.AfterFunc(time.Duration(row.Cancel)*time.Second, cancel).Stop()
+				}
+				srv := &server{row: row, start: time.Now()}
+				var printed bytes.Buffer
+				var prompt *Prompt
+				login := Login{
+					DeviceURL: "https://auth.example/device", TokenURL: "https://auth.example/token", ClientID: "client", Scopes: "openid",
+					StateDir: dir, Client: &http.Client{Transport: srv, Timeout: 30 * time.Second}, Out: &printed,
+					Check: func(p Prompt) error {
+						prompt = &p
+						if row.Refuse != "" {
+							return errors.New(row.Refuse)
+						}
+						return nil
+					},
+				}
+				var tok Tokens
+				var err error
+				for range max(row.Runs, 1) {
+					tok, err = login.Run(ctx)
+				}
+				want := row.Want
+				if !reflect.DeepEqual(prompt, want.Prompt) {
+					t.Fatalf("asked the caller about %+v, want %+v", prompt, want.Prompt)
+				}
+				if srv.codes != want.Codes || !slices.Equal(srv.polls, want.Polls) {
+					t.Fatalf("%d codes, asked at %v; want %d and %v", srv.codes, srv.polls, want.Codes, want.Polls)
+				}
+				if want.Error == "" && (err != nil || tok.AccessToken != "at") {
+					t.Fatalf("not signed in: %v", err)
+				}
+				if want.Error != "" && (err == nil || !strings.Contains(err.Error(), want.Error)) {
+					t.Fatalf("err = %v, want %q", err, want.Error)
+				}
+				if want.Is != "" && !errors.Is(err, ends[want.Is]) {
+					t.Fatalf("err = %v is not %q", err, want.Is)
+				}
+				if got := Code(err); got != want.ErrorCode {
+					t.Fatalf("code %q, want %q", got, want.ErrorCode)
+				}
+				if want.Silent && printed.Len() != 0 {
+					t.Fatalf("printed %q, want nothing", printed.String())
+				}
+				for _, line := range want.Printed {
+					if !strings.Contains(printed.String(), line) {
+						t.Fatalf("printed %q, want %q in it", printed.String(), line)
+					}
+				}
+				if err != nil && strings.Contains(err.Error(), "DEVICE-CODE") || strings.Contains(printed.String(), "DEVICE-CODE") {
+					t.Fatal("the device code left the package")
+				}
+			})
+		})
+	}
+}

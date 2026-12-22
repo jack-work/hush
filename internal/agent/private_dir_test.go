@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -18,8 +19,8 @@ func TestAnAgentRefusesAWorldWritableTempRuntimeDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := newTestAgent(t, dir, t.TempDir())
-	if err := a.Run(); err == nil {
-		t.Fatal("an agent started in a world-writable temp runtime dir")
+	if err := a.Run(); err == nil || !strings.Contains(err.Error(), "mode 0777") {
+		t.Fatalf("a world-writable temp runtime dir was not refused for its mode: %v", err)
 	}
 }
 
@@ -38,7 +39,7 @@ func TestAnAgentRefusesALoosePidFileInAPrivateTempRuntimeDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := newTestAgent(t, dir, t.TempDir())
-	if err := a.Run(); err == nil {
-		t.Fatal("an agent started next to a pid file others can write")
+	if err := a.Run(); err == nil || !strings.Contains(err.Error(), "agent.pid has mode 0666") {
+		t.Fatalf("a pid file others can write was not refused for its mode: %v", err)
 	}
 }

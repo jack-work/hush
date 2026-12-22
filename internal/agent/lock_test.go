@@ -30,6 +30,18 @@ func newTestAgent(t *testing.T, runtimeDir, stateDir string) *Agent {
 	return New(id, time.Minute, runtimeDir, stateDir, log.New(os.Stderr, "test: ", 0))
 }
 
+// tempRuntimeDir keeps socket paths under the 108-byte sun_path limit,
+// which t.TempDir() names can blow through on a long test name.
+func tempRuntimeDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "hush-act-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 func statusRoundTrip(sockPath string) error {
 	conn, err := net.DialTimeout("unix", sockPath, 2*time.Second)
 	if err != nil {

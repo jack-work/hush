@@ -37,7 +37,11 @@ func fakeAgentIn(t *testing.T, dir string) {
 }
 
 func TestAnExternalAgentInAnOpenTempRuntimeDirIsNotTrusted(t *testing.T) {
-	tmp := t.TempDir()
+	tmp, err := os.MkdirTemp("", "hm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("HUSH_RUNTIME_DIR", "")
 	t.Setenv("XDG_RUNTIME_DIR", "")

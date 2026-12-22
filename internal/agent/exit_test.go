@@ -31,7 +31,7 @@ func (e *exitRecorder) exited(within time.Duration) (int, bool) {
 }
 
 func TestAnAgentThatTakesTheLockButNeverListensExitsAtItsStartupDeadline(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	rec := newExitRecorder()
 	release := make(chan struct{})
 	a.startupDeadline = 200 * time.Millisecond
@@ -50,7 +50,7 @@ func TestAnAgentThatTakesTheLockButNeverListensExitsAtItsStartupDeadline(t *test
 }
 
 func TestAnAgentThatListensInTimeIsNotCutOffByTheStartupDeadline(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	rec := newExitRecorder()
 	a.startupDeadline = 300 * time.Millisecond
 	a.exit = rec.exit
@@ -67,7 +67,7 @@ func TestAnAgentThatListensInTimeIsNotCutOffByTheStartupDeadline(t *testing.T) {
 }
 
 func TestAnAgentWhoseDrainOutlastsTheCeilingExits(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	rec := newExitRecorder()
 	release := make(chan struct{})
 	a.drainCeiling = 200 * time.Millisecond
@@ -88,7 +88,7 @@ func TestAnAgentWhoseDrainOutlastsTheCeilingExits(t *testing.T) {
 }
 
 func TestAnAgentThatDrainsInTimeIsNotCutOffByTheCeiling(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	rec := newExitRecorder()
 	a.drainCeiling = 300 * time.Millisecond
 	a.exit = rec.exit
@@ -105,7 +105,7 @@ func TestAnAgentThatDrainsInTimeIsNotCutOffByTheCeiling(t *testing.T) {
 }
 
 func TestTheAgentListensBeforeTheOAuthStoreStartsAndSurvivesASlowStart(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	rec := newExitRecorder()
 	release := make(chan struct{})
 	a.startupDeadline = 200 * time.Millisecond
@@ -128,7 +128,7 @@ func TestTheAgentListensBeforeTheOAuthStoreStartsAndSurvivesASlowStart(t *testin
 }
 
 func TestAnOAuthRequestWaitsForTheStoreToStartInsteadOfFailing(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	release := make(chan struct{})
 	a.startOAuth = func() error { <-release; return a.oauth.Start() }
 	done := make(chan error, 1)
@@ -168,7 +168,7 @@ func TestAnOAuthRequestWaitsForTheStoreToStartInsteadOfFailing(t *testing.T) {
 }
 
 func TestAnOAuthRequestThatOutwaitsTheStoreIsToldItIsStillStarting(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	release := make(chan struct{})
 	a.oauthWait = 200 * time.Millisecond
 	a.startOAuth = func() error { <-release; return nil }
@@ -228,7 +228,7 @@ func (b *syncBuffer) String() string {
 }
 
 func TestAStoreLoadThatNeverReturnsIsLoggedOnce(t *testing.T) {
-	a := newTestAgent(t, t.TempDir(), t.TempDir())
+	a := newTestAgent(t, tempRuntimeDir(t), t.TempDir())
 	var logs syncBuffer
 	a.log = log.New(&logs, "", 0)
 	release := make(chan struct{})

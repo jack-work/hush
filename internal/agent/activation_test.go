@@ -212,18 +212,6 @@ func hasProcNetUnix() bool {
 	return err == nil
 }
 
-// tempRuntimeDir keeps socket paths under the 108-byte sun_path limit,
-// which t.TempDir() names can blow through on a long test name.
-func tempRuntimeDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "hush-act-*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
-}
-
 // TestSelfBoundAgentDoesNotDeleteAReplacementNode covers the mirror of
 // TestRunAdoptsInheritedSocket, and a failure that leaves no trace: an
 // agent binds its own socket, a systemd .socket unit then arms on the

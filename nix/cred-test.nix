@@ -219,7 +219,7 @@ pkgs.testers.runNixOSTest {
     with subtest("drop box: a drop user signs in and refreshes, and can read nothing back"):
         status, doc = call("user1", "drop", "POST", "/login-start/chatgpt-main", "{}")
         assert status == 200 and doc["status"] == "started", doc
-        assert sorted(doc) == ["authorize_url", "handle", "status"], doc
+        assert sorted(doc) == ["authorize_url", "expires_in", "handle", "status"] and doc["expires_in"] == 300, doc
         assert doc["authorize_url"].startswith("https://auth.openai.com/oauth/authorize?"), doc
         status, doc = call("user1", "drop", "POST", "/login-complete/chatgpt-main", '{"handle":"not-the-handle","code":"c"}')
         assert status == 400 and doc["error"] == "invalid_session", doc

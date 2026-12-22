@@ -218,7 +218,8 @@ A token file with no `grant` is `refresh_token`. The module leaves
 4. `POST /refresh/<name>`: replies `{"ready", "refreshed"}`, never a token;
    an `exec` instance runs its command.
 5. Sign-in: `/login-start/<name>` returns an authorize URL and a one-use
-   handle (Copilot: a device code); `/login-complete/<name>` takes the handle
+   handle (Copilot: a device code), and how long they last, `expires_in`, in
+   seconds: 300 for a pasted code; `/login-complete/<name>` takes the handle
    and the code. For a device code it asks GitHub only when a poll is due and
    otherwise answers 202 `pending` at once, with `next_poll_in` and
    `expires_in` in seconds; a device sign-in ends after ten minutes. While a

@@ -237,6 +237,10 @@ the refusals have tests that prove I refuse. the minter's sockets, fence and hos
 
 sops does fine work, and static secrets in a repo are its beat. but it travels heavy, and it doesn't stay up nights keeping a token warm.
 
+## tagging me
+
+`scripts/release-check MASTER COMMIT` before every tag, on any line, with the tags fetched. it says no while a release tag, or the commit you're about to tag, has work that never made it to master. merge it, or put the commit and the reason in `scripts/not-on-master`. an entry nothing needs is a no too.
+
 MIT. do what you want. just keep it quiet.
 
 *🤫*

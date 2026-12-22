@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+usage() {
+  echo "usage: scripts/release-check MASTER [COMMIT]" >&2
+  echo "Refuses to tag COMMIT (default: MASTER) while a release tag, or COMMIT itself, has work that is not on MASTER." >&2
+  echo "scripts/not-on-master, read from MASTER, lists the exceptions: a full commit id, a space, the reason." >&2
+  exit 2
+}
+
+[ $# -ge 1 ] && [ $# -le 2 ] || usage
+cd "$(git rev-parse --show-toplevel)"
+master=$(git rev-parse --verify --quiet "$1^{commit}") || { echo "release-check: no commit $1" >&2; exit 2; }
+commit=$(git rev-parse --verify --quiet "${2:-$1}^{commit}") || { echo "release-check: no commit $2" >&2; exit 2; }
+[ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "release-check: a shallow clone cannot be compared" >&2; exit 2; }
+
+tags=$(git tag --list 'v[0-9]*')
+[ -n "$tags" ] || { echo "release-check: no release tags here; fetch them first" >&2; exit 2; }
+
+declare -A listed used
+if git cat-file -e "$master:scripts/not-on-master" 2>/dev/null; then
+  list=$(git show "$master:scripts/not-on-master")
+  while read -r id reason; do
+    [ -n "$id" ] || continue
+    [[ $id =~ ^[0-9a-f]{40}$ ]] && [ -n "$reason" ] ||
+      { echo "release-check: scripts/not-on-master: want a full commit id and a reason: $id $reason" >&2; exit 2; }
+    listed[$id]=$reason
+  done <<<"$list"
+fi
+
+missing() {
+  git cherry "$master" "$1" | sed -n 's/^+ //p'
+  git rev-list --merges "$master..$1"
+}
+
+refused=0
+compare() {
+  local name=$1 id ids
+  ids=$(missing "$2")
+  for id in $ids; do
+    if [ -n "${listed[$id]:-}" ]; then
+      used[$id]=1
+      echo "listed   $name $(git log -1 --format='%h %s' "$id"): ${listed[$id]}"
+    else
+      echo "MISSING  $name $(git log -1 --format='%h %s' "$id")"
+      refused=$((refused + 1))
+    fi
+  done
+}
+
+for tag in $tags; do
+  compare "$tag" "$tag^{commit}"
+done
+compare "${2:-$1}" "$commit"
+
+for id in "${!listed[@]}"; do
+  if [ -z "${used[$id]:-}" ]; then
+    echo "STALE    $id: no release line has it, or master has it now: ${listed[$id]}"
+    refused=$((refused + 1))
+  fi
+done
+
+echo "compared $(wc -w <<<"$tags") release tags and ${2:-$1} with ${master:0:12}"
+if [ "$refused" -gt 0 ]; then
+  echo "release-check: REFUSED: $refused to settle. Merge what is missing into master, or name it in scripts/not-on-master with the reason; remove stale entries." >&2
+  exit 1
+fi

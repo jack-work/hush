@@ -110,6 +110,8 @@ func TestTransientRefusalKeepsThePairAndALaterRefreshSucceeds(t *testing.T) {
 		wait time.Duration
 	}{
 		{"429 with Retry-After", reply{429, map[string]string{"Retry-After": "120"}, throttled}, 120 * time.Second},
+		{"429 asking for 1933 s", reply{429, map[string]string{"Retry-After": "1933"}, throttled}, 1933 * time.Second},
+		{"429 asking for more than a day", reply{429, map[string]string{"Retry-After": "86401"}, throttled}, 24 * time.Hour},
 		{"429 without Retry-After", reply{429, nil, throttled}, time.Second},
 		{"503", reply{503, nil, "upstream down"}, time.Second},
 		{"503 with Retry-After", reply{503, map[string]string{"Retry-After": "30"}, ""}, 30 * time.Second},
@@ -180,21 +182,18 @@ func (refusingDoer) Do(*http.Request) (*http.Response, error) {
 	return nil, errors.New("dial tcp: connection refused")
 }
 
-func TestRetryAfterIsBounded(t *testing.T) {
+func TestASignInEndsARunningRetryAfter(t *testing.T) {
 	f := newTransientFixture(t, "")
-	f.end.answer(reply{429, map[string]string{"Retry-After": "86400"}, `{"error":"temporarily_unavailable"}`})
+	f.end.answer(reply{429, map[string]string{"Retry-After": "1933"}, ""})
 	if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) {
 		t.Fatalf("err = %v", err)
 	}
-	f.advance(refreshBackoffMax - time.Second)
-	f.m.Refresh(f.cfg.Name)
-	if got := f.end.count(); got != 1 {
-		t.Fatalf("POSTed inside the bound: %d", got)
+	if err := f.m.Register(f.cfg, Tokens{AccessToken: "A5", RefreshToken: "R5", ExpiresIn: 600}); err != nil {
+		t.Fatalf("register: %v", err)
 	}
-	f.end.answer(minted("A2", "R2"))
-	f.advance(2 * time.Second)
-	if got, err := f.m.Refresh(f.cfg.Name); err != nil || got != "A2" {
-		t.Fatalf("a day-long Retry-After held the credential past the bound: %q, %v", got, err)
+	f.end.answer(minted("A6", "R6"))
+	if got, err := f.m.Refresh(f.cfg.Name); err != nil || got != "A6" {
+		t.Fatalf("a refresh right after a sign-in = %q, %v; want A6", got, err)
 	}
 }
 

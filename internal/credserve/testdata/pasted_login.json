@@ -1,0 +1,4 @@
+[
+  {"name": "completed in its last second", "after": 299, "status": 200},
+  {"name": "completed when it has ended", "after": 300, "status": 400, "error": "invalid_session"}
+]

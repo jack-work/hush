@@ -14,6 +14,8 @@ import (
 	"github.com/jack-work/hush/internal/oauth"
 )
 
+const pastedLoginLasts = 5 * time.Minute
+
 type remoteLogin struct {
 	handle, verifier, state string
 	port                    int
@@ -166,12 +168,12 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, p oauth.Provider
 		writeError(w, 503, "login_failed", "login failed")
 		return
 	}
-	pending := &remoteLogin{handle: handle, verifier: pkce.Verifier, state: state, port: port, expires: s.Now().Add(5 * time.Minute)}
+	pending := &remoteLogin{handle: handle, verifier: pkce.Verifier, state: state, port: port, expires: s.Now().Add(pastedLoginLasts)}
 	if s.pending == nil {
 		s.pending = map[string]*remoteLogin{}
 	}
 	s.pending[name] = pending
-	pending.timer = time.AfterFunc(5*time.Minute, func() {
+	pending.timer = time.AfterFunc(pastedLoginLasts, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.pending[name] == pending && !pending.completing {
@@ -180,7 +182,7 @@ func (s *Server) startLogin(w http.ResponseWriter, name string, p oauth.Provider
 		}
 	})
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"status": "started", "authorize_url": p.Authorize(pkce, state, port), "handle": handle})
+	json.NewEncoder(w).Encode(map[string]any{"status": "started", "authorize_url": p.Authorize(pkce, state, port), "expires_in": int(pastedLoginLasts / time.Second), "handle": handle})
 }
 
 func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, name string, in Instance, p oauth.Provider, handle, returned string) {

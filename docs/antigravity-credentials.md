@@ -33,7 +33,7 @@ Google keeps up to 100 refresh tokens per account and client and drops the oldes
 
 Both ways are a browser sign-in by the account owner, not something an agent runs.
 
-Remote, from the gateway (its `login gemini` command): `POST /login-start/gemini` returns `{"status":"started","authorize_url","handle"}`. The owner opens the URL and signs in; the browser ends on `http://127.0.0.1:1/oauth2callback?state=...&code=...`, a page that does not load. That whole address is pasted. `POST /login-complete/gemini` with `{"handle","code"}`, where `code` is the address, checks the host, port, path, a single state matching this login's and a single code before any code is spent. A foreign or malformed paste answers 400 and spends nothing.
+Remote, from the gateway (its `login gemini` command): `POST /login-start/gemini` returns `{"status":"started","authorize_url","expires_in","handle"}`. The owner opens the URL and signs in; the browser ends on `http://127.0.0.1:1/oauth2callback?state=...&code=...`, a page that does not load. That whole address is pasted. `POST /login-complete/gemini` with `{"handle","code"}`, where `code` is the address, checks the host, port, path, a single state matching this login's and a single code before any code is spent. A foreign or malformed paste answers 400 and spends nothing.
 
 Local, as the minter's user with the service stopped: `hush cred login gemini`, pasting the same address at the prompt. `--replace` signs over a live credential.
 

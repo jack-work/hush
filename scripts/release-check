@@ -6,6 +6,7 @@ usage() {
   echo "usage: scripts/release-check MASTER [COMMIT]" >&2
   echo "Refuses to tag COMMIT (default: MASTER) while a release tag, or COMMIT itself, has work that is not on MASTER." >&2
   echo "scripts/not-on-master, read from MASTER, lists the exceptions: a full commit id, a space, the reason." >&2
+  echo "It compares history: a fix MASTER took and then reverted counts as present." >&2
   exit 2
 }
 

@@ -223,6 +223,8 @@ one of me at a time: exclusive `flock` on `agent.pid` for the agent, a state loc
 
 I don't talk to strangers. a client checks that the agent on the other end runs as you before it sends a word. without `XDG_RUNTIME_DIR` my socket lives in `/tmp/hush-<uid>`, and I won't use that dir unless it's yours and closed to everyone else.
 
+upgrading without `XDG_RUNTIME_DIR`? run `hush down` with the old binary first. the old one lives in `/tmp/hush` and the new one can't see it there, so you'd end up with two of us on one set of credentials, and two of us refreshing a token that rotates can cost you the sign-in. programs built on an older me keep knocking at `/tmp/hush` until they're rebuilt.
+
 the refusals have tests that prove I refuse. the minter's sockets, fence and host moves are checked in NixOS VM tests (`nix/cred-test.nix`, `nix/cred-rename-test.nix`).
 
 ## compared to that other fella
@@ -239,7 +241,7 @@ sops does fine work, and static secrets in a repo are its beat. but it travels h
 
 ## tagging me
 
-`scripts/release-check MASTER COMMIT` before every tag, on any line, with the tags fetched. it says no while a release tag, or the commit you're about to tag, has work that never made it to master. merge it, or put the commit and the reason in `scripts/not-on-master`. an entry nothing needs is a no too.
+`scripts/release-check MASTER COMMIT` before every tag, on any line, with the tags fetched. it says no while a release tag, or the commit you're about to tag, has work that never made it to master. merge it, or put the commit and the reason in `scripts/not-on-master`. an entry nothing needs is a no too. it looks at history, not at what master does today: a fix master took and then reverted still counts as there.
 
 MIT. do what you want. just keep it quiet.
 

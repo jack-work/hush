@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,6 +38,14 @@ func (r repo) env() []string {
 
 func (r repo) commit(path, content, subject string) string {
 	r.t.Helper()
+	r.write(path, content)
+	r.git("add", "--", path)
+	r.git("commit", "-q", "-m", subject)
+	return r.git("rev-parse", "HEAD")
+}
+
+func (r repo) write(path, content string) {
+	r.t.Helper()
 	full := filepath.Join(r.dir, path)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		r.t.Fatal(err)
@@ -43,9 +53,6 @@ func (r repo) commit(path, content, subject string) string {
 	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 		r.t.Fatal(err)
 	}
-	r.git("add", "--", path)
-	r.git("commit", "-q", "-m", subject)
-	return r.git("rev-parse", "HEAD")
 }
 
 func (r repo) check(args ...string) (string, int) {
@@ -64,150 +71,151 @@ func (r repo) check(args ...string) (string, int) {
 	return string(out), cmd.ProcessState.ExitCode()
 }
 
-func (r repo) wantRefused(naming string, args ...string) {
-	r.t.Helper()
-	r.wantLine("MISSING", naming, args...)
+type releaseCheckRow struct {
+	name     string
+	line     string
+	older    string
+	master   string
+	list     string
+	unsaved  bool
+	untagged bool
+	commit   string
+	exit     int
+	want     []string
 }
 
-func (r repo) wantStale(naming string, args ...string) {
-	r.t.Helper()
-	r.wantLine("STALE", naming, args...)
+var releaseCheckRows = []releaseCheckRow{
+	{name: "a fix only on a release line", line: "fix@v0.1.1",
+		exit: 1, want: []string{"MISSING v0.1.1 fix"}},
+	{name: "a merged line", line: "fix@v0.1.1", master: "merge:fix"},
+	{name: "the same patch on master", line: "fix@v0.1.1", master: "pick:fix"},
+	{name: "a patch master reverted still counts", line: "fix@v0.1.1", master: "pick:fix revert:fix"},
+	{name: "an older line", line: "fix@v0.1.1", older: "old@v0.0.9", master: "merge:fix",
+		exit: 1, want: []string{"MISSING v0.0.9 old"}},
+	{name: "a merge on a line, its patches on master", line: "fix@v0.1.1 merge@v0.1.2", master: "pick:fix pick:side",
+		exit: 1, want: []string{"MISSING v0.1.2 merge"}},
+	{name: "the commit to be tagged", line: "fix@v0.1.1 next", master: "merge:fix", commit: "line",
+		exit: 1, want: []string{"MISSING line next"}},
+	{name: "listed with a reason", line: "fix@v0.1.1", list: "fix superseded",
+		want: []string{"listed v0.1.1 fix: superseded"}},
+	{name: "listed without a reason", line: "fix@v0.1.1", list: "fix",
+		exit: 2},
+	{name: "listed but not committed", line: "fix@v0.1.1", list: "fix superseded", unsaved: true,
+		exit: 1, want: []string{"MISSING v0.1.1 fix"}},
+	{name: "listed for the commit to be tagged", line: "fix", list: "fix superseded", commit: "line",
+		want: []string{"listed line fix: superseded"}},
+	{name: "listed, on no release line", line: "fix", list: "fix superseded",
+		exit: 1, want: []string{"STALE fix: superseded"}},
+	{name: "listed, a commit that does not exist", line: "fix@v0.1.1", list: "fix superseded\nunknown a typo",
+		exit: 1, want: []string{"listed v0.1.1 fix: superseded", "STALE unknown: a typo"}},
+	{name: "listed, and merged since", line: "fix@v0.1.1", list: "fix superseded", master: "merge:fix",
+		exit: 1, want: []string{"STALE fix: superseded"}},
+	{name: "no release tags", line: "fix", untagged: true,
+		exit: 2},
 }
 
-func (r repo) wantLine(mark, naming string, args ...string) {
-	r.t.Helper()
-	out, code := r.check(args...)
-	for _, line := range strings.Split(out, "\n") {
-		if code == 1 && strings.HasPrefix(line, mark) && strings.Contains(line, naming) {
-			return
+func TestReleaseCheck(t *testing.T) {
+	for _, row := range releaseCheckRows {
+		t.Run(row.name, func(t *testing.T) {
+			r, ids := row.build(t)
+			args := []string{"master"}
+			if row.commit != "" {
+				args = append(args, row.commit)
+			}
+			out, exit := r.check(args...)
+			if got := verdicts(out, ids); exit != row.exit || !slices.Equal(got, row.want) {
+				t.Fatalf("exit %d %q, want exit %d %q:\n%s", exit, got, row.exit, row.want, out)
+			}
+		})
+	}
+}
+
+func (row releaseCheckRow) build(t *testing.T) (repo, map[string]string) {
+	t.Helper()
+	r := repo{t: t, dir: t.TempDir()}
+	ids := map[string]string{"unknown": strings.Repeat("a", 40)}
+	r.git("init", "-q", "-b", "master")
+	r.commit("base", "base\n", "base")
+	r.git("branch", "line")
+	r.git("branch", "older")
+	r.git("branch", "side")
+	if !row.untagged {
+		r.git("tag", "v0.1.0")
+	}
+	r.grow("line", row.line, ids)
+	r.grow("older", row.older, ids)
+	r.git("checkout", "-q", "master")
+	r.commit("feature", "feature\n", "feature")
+	if !row.untagged {
+		r.git("tag", "v0.2.0")
+	}
+	for _, step := range strings.Fields(row.master) {
+		switch verb, name, _ := strings.Cut(step, ":"); verb {
+		case "merge":
+			r.git("merge", "-q", "--no-ff", "-m", "take "+name, ids[name])
+		case "pick":
+			r.git("cherry-pick", ids[name])
+		case "revert":
+			r.git("revert", "--no-edit", "HEAD")
+		default:
+			t.Fatalf("unknown step %q", step)
 		}
 	}
-	r.t.Fatalf("exit %d, want 1 and a %s line naming %q:\n%s", code, mark, naming, out)
+	if row.list != "" {
+		var list strings.Builder
+		for _, line := range strings.Split(row.list, "\n") {
+			name, reason, _ := strings.Cut(line, " ")
+			list.WriteString(strings.TrimSpace(ids[name]+" "+reason) + "\n")
+		}
+		if row.unsaved {
+			r.write("scripts/not-on-master", list.String())
+		} else {
+			r.commit("scripts/not-on-master", list.String(), "list")
+		}
+	}
+	return r, ids
 }
 
-func (r repo) wantPass(args ...string) string {
+func (r repo) grow(branch, commits string, ids map[string]string) {
 	r.t.Helper()
-	out, code := r.check(args...)
-	if code != 0 {
-		r.t.Fatalf("exit %d, want 0:\n%s", code, out)
-	}
-	return out
-}
-
-func splitRepo(t *testing.T) (r repo, fix string) {
-	t.Helper()
-	r = repo{t: t, dir: t.TempDir()}
-	r.git("init", "-q", "-b", "master")
-	r.commit("a", "one\n", "first")
-	r.git("tag", "v0.1.0")
-	r.git("checkout", "-q", "-b", "line")
-	fix = r.commit("fix", "check the peer\n", "a fix on the line")
-	r.git("tag", "v0.1.1")
-	r.git("checkout", "-q", "master")
-	r.commit("b", "two\n", "a feature")
-	r.git("tag", "v0.2.0")
-	return r, fix
-}
-
-func TestAFixOnlyOnAReleaseLineRefusesTheTag(t *testing.T) {
-	r, _ := splitRepo(t)
-	r.wantRefused("a fix on the line", "master")
-}
-
-func TestAMergedReleaseLinePasses(t *testing.T) {
-	r, _ := splitRepo(t)
-	r.git("merge", "-q", "--no-ff", "-m", "merge the line", "v0.1.1")
-	r.wantPass("master")
-}
-
-func TestAFixOnMasterAsTheSamePatchPasses(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.git("cherry-pick", fix)
-	r.wantPass("master")
-}
-
-func TestAFixListedWithAReasonPasses(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.commit("scripts/not-on-master", fix+" superseded by the feature\n", "list it")
-	if out := r.wantPass("master"); !strings.Contains(out, "superseded by the feature") {
-		t.Fatalf("the reason was not printed:\n%s", out)
+	for _, c := range strings.Fields(commits) {
+		name, tag, _ := strings.Cut(c, "@")
+		if name == "merge" {
+			r.git("checkout", "-q", "side")
+			ids["side"] = r.commit("side", "side\n", "side")
+			r.git("checkout", "-q", branch)
+			r.git("merge", "-q", "--no-ff", "-m", name, "side")
+			ids[name] = r.git("rev-parse", "HEAD")
+		} else {
+			r.git("checkout", "-q", branch)
+			ids[name] = r.commit(name, name+"\n", name)
+		}
+		if tag != "" {
+			r.git("tag", tag)
+		}
 	}
 }
 
-func TestAListingWithoutAReasonIsRefused(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.commit("scripts/not-on-master", fix+"\n", "list it")
-	if out, code := r.check("master"); code != 2 {
-		t.Fatalf("exit %d, want 2:\n%s", code, out)
+var (
+	comparedLine = regexp.MustCompile(`^(MISSING|listed) +(\S+) \S+ (.*)$`)
+	staleLine    = regexp.MustCompile(`^STALE +(\S+): .*: (.*)$`)
+)
+
+func verdicts(out string, ids map[string]string) []string {
+	var got []string
+	for _, line := range strings.Split(out, "\n") {
+		if m := comparedLine.FindStringSubmatch(line); m != nil {
+			got = append(got, m[1]+" "+m[2]+" "+m[3])
+		}
+		if m := staleLine.FindStringSubmatch(line); m != nil {
+			name := m[1]
+			for n, id := range ids {
+				if id == m[1] {
+					name = n
+				}
+			}
+			got = append(got, "STALE "+name+": "+m[2])
+		}
 	}
-}
-
-func TestAListingNoReleaseLineContainsIsRefused(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.commit("scripts/not-on-master", fix+" superseded\n"+strings.Repeat("a", 40)+" a typo or a moved commit\n", "list both")
-	r.wantStale("a typo or a moved commit", "master")
-}
-
-func TestAListingMasterNoLongerNeedsIsRefused(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.commit("scripts/not-on-master", fix+" superseded\n", "list it")
-	r.git("merge", "-q", "--no-ff", "-m", "merge the line", "v0.1.1")
-	r.wantStale("superseded", "master")
-}
-
-func TestAListingForTheCommitBeingTaggedIsNotStale(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.git("tag", "-d", "v0.1.1")
-	r.commit("scripts/not-on-master", fix+" superseded\n", "list it before its tag exists")
-	r.wantPass("master", "line")
-}
-
-func TestAListingThatIsNotCommittedDoesNotCount(t *testing.T) {
-	r, fix := splitRepo(t)
-	if err := os.MkdirAll(filepath.Join(r.dir, "scripts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(r.dir, "scripts", "not-on-master"), []byte(fix+" a reason\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r.wantRefused("a fix on the line", "master")
-}
-
-func TestEveryReleaseLineIsComparedNotOnlyTheNewest(t *testing.T) {
-	r, _ := splitRepo(t)
-	r.git("merge", "-q", "--no-ff", "-m", "merge the line", "v0.1.1")
-	r.git("checkout", "-q", "-b", "old", "v0.1.0")
-	r.commit("older", "x\n", "a fix on an older line")
-	r.git("tag", "v0.0.9")
-	r.git("checkout", "-q", "master")
-	r.wantRefused("a fix on an older line", "master")
-}
-
-func TestTheCommitBeingTaggedIsComparedBeforeItHasATag(t *testing.T) {
-	r, _ := splitRepo(t)
-	r.git("merge", "-q", "--no-ff", "-m", "merge the line", "v0.1.1")
-	r.git("checkout", "-q", "line")
-	r.commit("next", "y\n", "the next fix on the line")
-	r.wantRefused("the next fix on the line", "master", "line")
-}
-
-func TestAMergeOnAReleaseLineIsNotSkipped(t *testing.T) {
-	r, fix := splitRepo(t)
-	r.git("checkout", "-q", "-b", "side", "v0.1.0")
-	side := r.commit("side", "z\n", "side work")
-	r.git("checkout", "-q", "line")
-	r.git("merge", "-q", "--no-ff", "-m", "a merge on the line", "side")
-	r.git("tag", "v0.1.2")
-	r.git("checkout", "-q", "master")
-	r.git("cherry-pick", fix)
-	r.git("cherry-pick", side)
-	r.wantRefused("a merge on the line", "master")
-}
-
-func TestARepoWithoutReleaseTagsIsNotCalledClean(t *testing.T) {
-	r, _ := splitRepo(t)
-	r.git("tag", "-d", "v0.1.0", "v0.1.1", "v0.2.0")
-	if out, code := r.check("master"); code != 2 {
-		t.Fatalf("exit %d, want 2:\n%s", code, out)
-	}
+	return got
 }

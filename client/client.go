@@ -19,12 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/jack-work/hush/config"
 	"github.com/jack-work/hush/internal/agent"
 	"github.com/jack-work/hush/internal/oauth"
+	"github.com/jack-work/hush/internal/peercred"
 )
 
 // Client talks to a running hush agent over a unix socket.
@@ -78,12 +79,19 @@ var (
 	ErrOAuthDrainUncertain   = &Error{Code: agent.ErrCodeOAuthDrainUncertain}
 )
 
+func notRunning(err error) error {
+	if errors.Is(err, peercred.ErrForeign) || errors.Is(err, peercred.ErrUnknown) {
+		return err
+	}
+	return fmt.Errorf("hush agent ain't running. wake me up first:\n\n  hush up -d")
+}
+
 // Decrypt sends encrypted values to the agent and returns plaintext values.
 // Values not wrapped in AGE-ENC[...] are passed through as-is.
 func (c *Client) Decrypt(values map[string]string) (map[string]string, error) {
 	resp, err := c.rpc(agent.Request{Op: "decrypt", Values: values})
 	if err != nil {
-		return nil, fmt.Errorf("hush agent ain't running. wake me up first:\n\n  hush up -d")
+		return nil, notRunning(err)
 	}
 	if !resp.OK {
 		return nil, fmt.Errorf("agent says: %s", resp.Error)
@@ -96,7 +104,7 @@ func (c *Client) Decrypt(values map[string]string) (map[string]string, error) {
 func (c *Client) Encrypt(values map[string]string) (map[string]string, error) {
 	resp, err := c.rpc(agent.Request{Op: "encrypt", Values: values})
 	if err != nil {
-		return nil, fmt.Errorf("hush agent ain't running. wake me up first:\n\n  hush up -d")
+		return nil, notRunning(err)
 	}
 	if !resp.OK {
 		return nil, fmt.Errorf("agent says: %s", resp.Error)
@@ -328,6 +336,9 @@ func (c *Client) rpc(req agent.Request) (*agent.Response, error) {
 		return nil, err
 	}
 	defer conn.Close()
+	if err := peercred.CheckOwn(conn, c.sockPath); err != nil {
+		return nil, err
+	}
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
 
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
@@ -344,11 +355,9 @@ func (c *Client) rpc(req agent.Request) (*agent.Response, error) {
 // runtime-dir precedence used by config: HUSH_RUNTIME_DIR, then
 // XDG_RUNTIME_DIR, then the OS temp dir.
 func DefaultSocket() (string, error) {
-	if d := os.Getenv("HUSH_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "agent.sock"), nil
+	dir, _ := config.ResolveRuntimeDir()
+	if err := config.CheckRuntimeDir(dir); err != nil {
+		return "", err
 	}
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "hush", "agent.sock"), nil
-	}
-	return filepath.Join(os.TempDir(), "hush", "agent.sock"), nil
+	return filepath.Join(dir, "agent.sock"), nil
 }

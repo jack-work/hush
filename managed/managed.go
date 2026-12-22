@@ -51,6 +51,7 @@ import (
 	"github.com/jack-work/hush/internal/daemon"
 	"github.com/jack-work/hush/internal/identity"
 	"github.com/jack-work/hush/internal/oskeyring"
+	"github.com/jack-work/hush/internal/peercred"
 	"github.com/jack-work/hush/internal/unlock"
 )
 
@@ -398,6 +399,9 @@ func (h *Hush) setupEmbedded() error {
 		cfg.Unlock.Keyring.Service = h.opts.AppName
 	}
 
+	if err := config.CheckRuntimeDir(cfg.RuntimeDir); err != nil {
+		return err
+	}
 	sockPath := filepath.Join(cfg.RuntimeDir, "agent.sock")
 	h.cfg = cfg
 	h.client = client.NewWithSocket(sockPath)
@@ -406,9 +410,18 @@ func (h *Hush) setupEmbedded() error {
 }
 
 func (h *Hush) ensureAgent() error {
+	if h.mode == ModeEmbedded {
+		if err := config.CheckRuntimeDir(h.cfg.RuntimeDir); err != nil {
+			return err
+		}
+	}
 	// Already running?
-	if h.client.Ping() == nil {
+	pingErr := h.client.Ping()
+	if pingErr == nil {
 		return nil
+	}
+	if errors.Is(pingErr, peercred.ErrForeign) || errors.Is(pingErr, peercred.ErrUnknown) {
+		return pingErr
 	}
 
 	switch h.mode {

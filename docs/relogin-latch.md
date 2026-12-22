@@ -10,6 +10,8 @@ A transient refusal writes no latch. A 429, or a 503 with a `Retry-After`, close
 
 The limit is per endpoint, so one account's bare 429 also holds the other accounts there for ten minutes. A cached token is served meanwhile; a Copilot token, good for about half an hour, can run out in it.
 
+Refreshes that hush starts by itself go to one endpoint at least five seconds apart, so credentials that were loaded together are not refreshed in the same second. A caller who asks for a token is never held back for that.
+
 Any other transient refusal holds only its own credential, with a jittered backoff of one second to five minutes. That wait is held in memory, so an agent restart forgets it.
 
 The endpoint's wait is kept in `<state dir>/token-cooldown/`, one file per wait, named `<hash of the endpoint>.<end, unix seconds>`. Only the name is read. Every hush process on the state dir obeys it, a restart keeps it, and a file that is gone means the endpoint is open. The process that sends the first request afterwards says so with `<that name>.claim.<n>`, which lasts 35 seconds; after claim 999 each process tries by itself. The directory must be the user's own and closed to others; if it is not, or cannot be written, waits are kept in memory only and the log says why.

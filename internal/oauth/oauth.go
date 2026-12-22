@@ -517,6 +517,12 @@ func (m *Manager) proactiveLoop(ctx context.Context, st *configState, now func()
 			return
 		}
 		held = false
+		if wait := m.cooldowns.backgroundTurn(st.cfg.TokenURL); wait > 0 && !m.sleep(ctx, wait) {
+			return
+		}
+		if st.tokens.Load() != p {
+			continue
+		}
 		_, err := m.doRefresh(st)
 		if errors.Is(err, ErrStopped) {
 			return

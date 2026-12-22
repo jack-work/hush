@@ -24,6 +24,7 @@ const (
 	failedProbeMax    = 10 * time.Minute
 	cooldownSlackMost = 30 * time.Second
 	admitTries        = 100
+	backgroundSpacing = 5 * time.Second
 )
 
 type CoolingError struct {
@@ -68,6 +69,7 @@ type endpointState struct {
 	claim    time.Time
 	failed   time.Duration
 	recorded bool
+	turn     time.Time
 }
 
 func (s *endpointState) closed() bool    { return !s.until.IsZero() }
@@ -210,7 +212,7 @@ func (c *Cooldowns) learn(key string, p *atomic.Pointer[endpointState], now time
 	for {
 		s := p.Load()
 		if s.closed() && s.until.After(now.Add(cooldownFarthest)) {
-			p.CompareAndSwap(s, &endpointState{epoch: s.epoch + 1})
+			p.CompareAndSwap(s, &endpointState{epoch: s.epoch + 1, turn: s.turn})
 			continue
 		}
 		found, usable := c.store.read(endpointHash(key), now)
@@ -220,11 +222,11 @@ func (c *Cooldowns) learn(key string, p *atomic.Pointer[endpointState], now time
 		next := *s
 		switch {
 		case found.until.IsZero() && s.closed() && s.recorded:
-			next = endpointState{epoch: s.epoch + 1}
+			next = endpointState{epoch: s.epoch + 1, turn: s.turn}
 		case found.until.IsZero():
 			return found, true
 		case found.until.After(s.until), s.recorded && found.until.Before(s.until):
-			next = endpointState{epoch: s.epoch + 1, until: found.until, slack: c.slack(), claim: found.claim, failed: s.failed, recorded: true}
+			next = endpointState{epoch: s.epoch + 1, until: found.until, slack: c.slack(), claim: found.claim, failed: s.failed, recorded: true, turn: s.turn}
 		case found.until.Equal(s.until):
 			next.recorded = true
 			if found.claim.After(s.claim) {
@@ -331,7 +333,7 @@ func (s *endpointState) after(t ticket, a endpointAnswer, now time.Time, slack f
 		if !own && s.closed() && !until.After(s.until) {
 			return nil, true
 		}
-		return &endpointState{epoch: s.epoch + 1, until: until, slack: slack(), failed: s.failed}, true
+		return &endpointState{epoch: s.epoch + 1, until: until, slack: slack(), failed: s.failed, turn: s.turn}, true
 	}
 	if !own {
 		return nil, false
@@ -342,7 +344,7 @@ func (s *endpointState) after(t ticket, a endpointAnswer, now time.Time, slack f
 	case !a.sent:
 		return &next, false
 	case a.opens():
-		return &endpointState{epoch: s.epoch + 1}, false
+		return &endpointState{epoch: s.epoch + 1, turn: s.turn}, false
 	}
 	next.epoch++
 	next.failed = min(max(2*s.failed, failedProbeFirst), failedProbeMax)
@@ -367,6 +369,28 @@ func (c *Cooldowns) wait(endpoint string) time.Duration {
 		return e.Next.Sub(now)
 	}
 	return 0
+}
+
+func (c *Cooldowns) backgroundTurn(endpoint string) time.Duration {
+	key := endpointKey(endpoint)
+	if key == "" {
+		return 0
+	}
+	p := c.state(key)
+	for {
+		s, now := p.Load(), c.now().Round(0)
+		if s.closed() {
+			return 0
+		}
+		next := *s
+		next.turn = now
+		if after := s.turn.Add(backgroundSpacing); !s.turn.IsZero() && after.After(now) {
+			next.turn = after
+		}
+		if p.CompareAndSwap(s, &next) {
+			return next.turn.Sub(now)
+		}
+	}
 }
 
 func (c *Cooldowns) Ask(endpoint string, client *http.Client, send func(*http.Client) (Tokens, error)) (Tokens, error) {

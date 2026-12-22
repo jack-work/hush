@@ -192,3 +192,20 @@ func TestLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestClockIsNeverEarly(t *testing.T) {
+	day := time.Date(2026, 12, 22, 0, 0, 0, 0, time.Local)
+	for _, row := range []struct {
+		name string
+		at   time.Duration
+		want string
+	}{
+		{"on the minute", 19*time.Hour + 4*time.Minute, "19:04 on Tue 22 Dec"},
+		{"a second after", 19*time.Hour + 4*time.Minute + time.Second, "19:05 on Tue 22 Dec"},
+		{"into the next day", 24*time.Hour - time.Second, "00:00 on Wed 23 Dec"},
+	} {
+		if got := Clock(day.Add(row.at)); got != row.want {
+			t.Errorf("%s: %q, want %q", row.name, got, row.want)
+		}
+	}
+}

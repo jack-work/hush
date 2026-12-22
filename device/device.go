@@ -77,10 +77,23 @@ func Trouble(err error) string { return oauth.DeviceTrouble(err) }
 
 func Countdown(out io.Writer) (show func(stops time.Time), done func()) {
 	file, ok := out.(*os.File)
-	if ok && term.IsTerminal(int(file.Fd())) {
-		return oauth.TimeLeftLine(out, true, time.Now), func() { fmt.Fprintln(out) }
+	if !ok || !term.IsTerminal(int(file.Fd())) {
+		return oauth.TimeLeftLine(out, false, time.Now), func() {}
 	}
-	return oauth.TimeLeftLine(out, false, time.Now), func() {}
+	line, open := oauth.TimeLeftLine(out, true, time.Now), false
+	return func(stops time.Time) {
+			line(stops)
+			open = true
+		}, func() {
+			if open {
+				fmt.Fprintln(out)
+			}
+			open = false
+		}
+}
+
+func Clock(at time.Time) string {
+	return at.Add(time.Minute - time.Nanosecond).Truncate(time.Minute).Local().Format("15:04 on Mon 2 Jan")
 }
 
 func (l Login) Run(ctx context.Context) (Tokens, error) {

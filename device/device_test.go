@@ -25,6 +25,9 @@ type answer struct {
 type loginRow struct {
 	Name    string          `json:"name"`
 	Code    json.RawMessage `json:"code"`
+	Status  int             `json:"code_status"`
+	Moved   string          `json:"code_location"`
+	HostOf  string          `json:"on_host_of"`
 	Refuse  string          `json:"refuse"`
 	Answers []answer        `json:"answers"`
 	Cancel  int             `json:"cancel"`
@@ -46,6 +49,8 @@ type server struct {
 	start time.Time
 	codes int
 	polls []int
+
+	elsewhere bool
 }
 
 func (s *server) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -56,9 +61,16 @@ func (s *server) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		return &http.Response{StatusCode: a.Status, Header: h, Body: io.NopCloser(bytes.NewReader(a.Body)), Request: r}
 	}
+	if r.URL.Host != "auth.example" {
+		s.elsewhere = true
+	}
 	if r.URL.Path == "/device" {
 		s.codes++
-		return reply(answer{Status: http.StatusOK, Body: s.row.Code}), nil
+		resp := reply(answer{Status: max(s.row.Status, http.StatusOK), Body: s.row.Code})
+		if s.row.Moved != "" {
+			resp.Header.Set("Location", s.row.Moved)
+		}
+		return resp, nil
 	}
 	s.polls = append(s.polls, int(time.Since(s.start)/time.Second))
 	if len(s.row.Answers) == 0 {
@@ -93,6 +105,7 @@ func TestLogin(t *testing.T) {
 				srv := &server{row: row, start: time.Now()}
 				var printed bytes.Buffer
 				var prompt *Prompt
+				opened := ""
 				login := Login{
 					DeviceURL: "https://auth.example/device", TokenURL: "https://auth.example/token", ClientID: "client", Scopes: "openid",
 					StateDir: dir, Client: &http.Client{Transport: srv, Timeout: 30 * time.Second}, Out: &printed,
@@ -101,8 +114,12 @@ func TestLogin(t *testing.T) {
 						if row.Refuse != "" {
 							return errors.New(row.Refuse)
 						}
+						if row.HostOf != "" {
+							return OnHostOf(row.HostOf)(p)
+						}
 						return nil
 					},
+					Open: func(page string) { opened = page },
 				}
 				var tok Tokens
 				var err error
@@ -128,8 +145,17 @@ func TestLogin(t *testing.T) {
 				if got := Code(err); got != want.ErrorCode {
 					t.Fatalf("code %q, want %q", got, want.ErrorCode)
 				}
-				if want.Silent && printed.Len() != 0 {
-					t.Fatalf("printed %q, want nothing", printed.String())
+				if want.Silent && (printed.Len() != 0 || opened != "") {
+					t.Fatalf("printed %q and opened %q, want nothing", printed.String(), opened)
+				}
+				if !want.Silent && opened != want.Prompt.URIComplete {
+					t.Fatalf("opened %q, want the page with the code in it", opened)
+				}
+				if err != nil && strings.ContainsFunc(err.Error(), func(r rune) bool { return r < ' ' || r > '~' }) {
+					t.Fatalf("the error is not plain text: %q", err)
+				}
+				if srv.elsewhere {
+					t.Fatal("a redirect was followed")
 				}
 				for _, line := range want.Printed {
 					if !strings.Contains(printed.String(), line) {

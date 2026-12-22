@@ -2,8 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -47,6 +50,19 @@ a whole class of "which name goes where".`,
 	RunE: runOAuthDeviceLogin,
 }
 
+func securePage(p device.Prompt) error {
+	for _, page := range []string{p.URI, p.URIComplete} {
+		if page == "" {
+			continue
+		}
+		u, err := url.Parse(page)
+		if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()) {
+			return errors.New("the issuer's sign-in page is not an https address; it was not shown and nothing is running")
+		}
+	}
+	return nil
+}
+
 func runOAuthDeviceLogin(cmd *cobra.Command, args []string) error {
 	name := args[0]
 	issuer, _ := cmd.Flags().GetString("issuer")
@@ -83,6 +99,7 @@ func runOAuthDeviceLogin(cmd *cobra.Command, args []string) error {
 		StateDir:  cfg.StateDir,
 		Client:    httpc,
 		Out:       os.Stderr,
+		Check:     securePage,
 	}
 	if !noBrowser {
 		login.Open = openBrowser

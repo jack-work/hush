@@ -14,10 +14,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
-	"strings"
 	"time"
-	"unicode"
 
 	"golang.org/x/term"
 
@@ -53,9 +52,24 @@ var (
 	ErrDenied  = oauth.ErrDeviceDenied
 	ErrExpired = oauth.ErrDeviceExpired
 	ErrStopped = oauth.ErrDeviceStopped
+
+	ErrUnshowable = oauth.ErrDeviceUnshowable
 )
 
 type Cooling = oauth.CoolingError
+
+func OnHostOf(address string) func(Prompt) error {
+	home, homeErr := url.Parse(address)
+	return func(p Prompt) error {
+		for _, raw := range []string{p.URI, p.URIComplete} {
+			page, err := url.Parse(raw)
+			if homeErr != nil || home.Host == "" || err != nil || raw != "" && (page.Scheme != home.Scheme || page.Host != home.Host) {
+				return errors.New("device: the sign-in page is not on the provider's host; it was not shown and nothing is running")
+			}
+		}
+		return nil
+	}
+}
 
 func Code(err error) string { return oauth.DeviceErrorCode(err) }
 
@@ -65,10 +79,6 @@ func Countdown(out io.Writer) (show func(stops time.Time), done func()) {
 		return oauth.TimeLeftLine(out, true, time.Now), func() { fmt.Fprintln(out) }
 	}
 	return oauth.TimeLeftLine(out, false, time.Now), func() {}
-}
-
-func (p Prompt) unprintable() bool {
-	return strings.ContainsFunc(p.URI+p.URIComplete+p.UserCode, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 func (l Login) Run(ctx context.Context) (Tokens, error) {
@@ -82,18 +92,17 @@ func (l Login) Run(ctx context.Context) (Tokens, error) {
 	if l.Client == nil {
 		l.Client = &http.Client{Timeout: 30 * time.Second}
 	}
+	client := *l.Client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if l.Out == nil {
 		l.Out = os.Stderr
 	}
-	poller := oauth.NewDevicePoller(oauth.OpenCooldowns(l.StateDir, log.New(l.Out, "", 0)), l.Client, l.TokenURL, l.ClientID)
+	poller := oauth.NewDevicePoller(oauth.OpenCooldowns(l.StateDir, log.New(l.Out, "", 0)), &client, l.TokenURL, l.ClientID)
 	da, err := poller.Start(ctx, l.DeviceURL, l.Scopes)
 	if err != nil {
 		return Tokens{}, err
 	}
 	asked := Prompt{URI: da.VerificationURI, URIComplete: da.VerificationURIComplete, UserCode: da.UserCode}
-	if asked.unprintable() {
-		return Tokens{}, errors.New("device: the server's sign-in address or code holds a control character; it was not shown and nothing is running")
-	}
 	if l.Check != nil {
 		if err := l.Check(asked); err != nil {
 			return Tokens{}, err

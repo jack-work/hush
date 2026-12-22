@@ -145,6 +145,7 @@ func RequestDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, s
 	if resp.StatusCode != http.StatusOK {
 		var e oauthError
 		_ = json.NewDecoder(resp.Body).Decode(&e)
+		e.Err, e.Desc = validCode(e.Err), cleanDescription(redact(e.Desc))
 		if e.Err == "" {
 			return nil, fmt.Errorf("device authorization: HTTP %d", resp.StatusCode)
 		}
@@ -212,6 +213,17 @@ func (d *DeviceAuth) after(now time.Time) time.Time {
 
 var ErrDeviceStopped = errors.New("oauth: not approved in time; stopped, nothing is running")
 
+var ErrDeviceUnshowable = errors.New("oauth: the server's sign-in address or code is not plain text; it was not shown and nothing is running")
+
+const signInAddressMost, userCodeMost = 2048, 128
+
+func (d *DeviceAuth) plain() bool {
+	within := func(s string, low rune, most int) bool {
+		return len(s) <= most && !strings.ContainsFunc(s, func(r rune) bool { return r < low || r > '~' })
+	}
+	return within(d.VerificationURI, '!', signInAddressMost) && within(d.VerificationURIComplete, '!', signInAddressMost) && within(d.UserCode, ' ', userCodeMost)
+}
+
 type DevicePoller struct {
 	Cooldowns *Cooldowns
 	Client    *http.Client
@@ -244,6 +256,9 @@ func (p *DevicePoller) Start(ctx context.Context, deviceEndpoint, scopes string)
 	da, err := RequestDeviceCode(ctx, p.Client, deviceEndpoint, p.ClientID, scopes)
 	if err != nil {
 		return nil, err
+	}
+	if !da.plain() {
+		return nil, ErrDeviceUnshowable
 	}
 	life := da.Expires.Sub(da.issued)
 	da.issued = p.Now()
@@ -336,6 +351,9 @@ func (p *DevicePoller) Wait(ctx context.Context, da *DeviceAuth) (Tokens, error)
 type deviceGrantError struct{ code, desc string }
 
 func (e *deviceGrantError) Error() string {
+	if e.code == "" {
+		return "the token endpoint refused with an error code that is not one"
+	}
 	if e.desc == "" {
 		return e.code
 	}
@@ -388,7 +406,7 @@ func exchangeDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, 
 		return Tokens{}, fmt.Errorf("token endpoint: HTTP %d: %w", resp.StatusCode, decodeErr)
 	}
 	if body.Error != "" {
-		return Tokens{}, &deviceGrantError{code: body.Error, desc: body.ErrorDesc}
+		return Tokens{}, &deviceGrantError{code: validCode(body.Error), desc: cleanDescription(redact(body.ErrorDesc, deviceCode))}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return Tokens{}, fmt.Errorf("token endpoint: HTTP %d", resp.StatusCode)

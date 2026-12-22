@@ -1,0 +1,9 @@
+[
+  {"name": "https", "uri": "https://auth.example/d", "complete": "https://auth.example/d?c=1", "ok": true},
+  {"name": "no page with the code", "uri": "https://auth.example/d", "ok": true},
+  {"name": "a test server on this machine", "uri": "http://127.0.0.1:9091/d", "ok": true},
+  {"name": "plain http", "uri": "http://auth.example/d", "ok": false},
+  {"name": "a file", "uri": "https://auth.example/d", "complete": "file:///etc/passwd", "ok": false},
+  {"name": "another program's scheme", "uri": "https://auth.example/d", "complete": "ssh://auth.example", "ok": false},
+  {"name": "no host", "uri": "https:auth.example", "ok": false}
+]

@@ -220,7 +220,7 @@ everything else is `internal/`. if you can't import it, you weren't meant to.
 
 ## the rules I keep
 
-identity stored as `[]byte`, zeroed on every exit path. passphrase buffer zeroed after use. sockets are `0600`. hard exit on TTL: I don't trust clients to tell me when to quit. set `max_ttl` and real work (decrypt, encrypt, oauth) renews the ttl up to that cap; status pings never do. daemon key transfer over `os.Pipe`, alive for a fraction of a second. refresh tokens encrypted on disk like everything else; access tokens live in memory. no path in me writes a decrypted secret to a temp file.
+identity stored as `[]byte`, zeroed on every exit path. passphrase buffer zeroed after use. sockets are `0600`. hard exit on TTL: I don't trust clients to tell me when to quit. set `max_ttl` and real work (decrypt, encrypt, oauth) renews the ttl up to that cap; status pings never do. daemon key transfer over `os.Pipe`, alive for a fraction of a second. refresh tokens encrypted on disk like everything else; access tokens live in memory. no path in me writes a decrypted secret to a temp file, except `hush run` where the system has no memfd (macOS): there the rendered script sits in a 0600 temp file whose name is removed before a byte is written.
 
 one of me at a time: exclusive `flock` on `agent.pid` for the agent, a state lock for the minter, held for life, and the kernel lets go when I do. if my refresh token gets rotated out from under me, I take the newer one off disk and carry on; I never fall back to the refresh token my current one replaced, since a provider may revoke the whole grant for it.
 

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-
-	"golang.org/x/sys/unix"
 )
 
 // commandScriptNames lists candidate command-script filenames in priority
@@ -26,8 +24,7 @@ const scriptFD = 3
 // anonymous file descriptor rather than as an argument. This matters: argv
 // is exposed through /proc/<pid>/cmdline, which is mode 444: world
 // readable by every user and every process on the box, for as long as the
-// command runs. A memfd has no path, never touches a filesystem, is not
-// visible in /proc/<pid>/cmdline, and dies with the process.
+// command runs.
 //
 // argv0 is accepted for signature compatibility with the Windows path but
 // is not used here: with `sh <script> a b`, $0 is the script itself and
@@ -62,8 +59,7 @@ func closeScriptFD() string {
 // temp file unlinked immediately after creation, so it has no reachable
 // path either: weaker only in that its bytes may touch a filesystem.
 func scriptFile(content string) (*os.File, error) {
-	if fd, err := unix.MemfdCreate("hush-script", unix.MFD_CLOEXEC); err == nil {
-		f := os.NewFile(uintptr(fd), "hush-script")
+	if f, err := memoryFile("hush-script"); err == nil {
 		if err := writeScript(f, content); err != nil {
 			f.Close()
 			return nil, err

@@ -232,6 +232,15 @@ type DevicePoller struct {
 	Waiting   func(*DeviceAuth)
 	Now       func() time.Time
 	Sleep     func(context.Context, time.Duration) error
+
+	wall func() time.Time
+}
+
+func (p *DevicePoller) wallClock(now time.Time) time.Time {
+	if p.wall != nil {
+		return p.wall()
+	}
+	return now.Round(0)
 }
 
 func NewDevicePoller(c *Cooldowns, client *http.Client, endpoint, clientID string) *DevicePoller {
@@ -269,7 +278,7 @@ func (p *DevicePoller) Start(ctx context.Context, deviceEndpoint, scopes string)
 func (p *DevicePoller) Once(ctx context.Context, da *DeviceAuth) (Tokens, error) {
 	now := p.Now()
 	next := da.NextPoll()
-	if next.After(da.Stops()) || now.After(da.Stops()) {
+	if next.After(da.Stops()) || now.After(da.Stops()) || p.wallClock(now).After(da.Stops().Round(0)) {
 		return Tokens{}, ErrDeviceStopped
 	}
 	if now.Before(next) {

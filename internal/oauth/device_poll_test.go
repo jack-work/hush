@@ -38,6 +38,11 @@ type pollAnswer struct {
 	Drop       bool   `json:"drop"`
 }
 
+type pollJump struct {
+	At int `json:"at"`
+	By int `json:"by"`
+}
+
 type pollRow struct {
 	Name     string       `json:"name"`
 	Life     int          `json:"life"`
@@ -46,6 +51,7 @@ type pollRow struct {
 	Closed   int          `json:"closed"`
 	Cancel   int          `json:"cancel"`
 	Once     int          `json:"once"`
+	Jump     pollJump     `json:"wall_clock_jumps"`
 	Terminal bool         `json:"terminal"`
 	Answers  []pollAnswer `json:"answers"`
 	Want     []int        `json:"want"`
@@ -136,6 +142,12 @@ func TestDevicePolling(t *testing.T) {
 			var printed bytes.Buffer
 			p := NewDevicePoller(c, &http.Client{Transport: w}, coolEndpoint, "client")
 			p.Now, p.Sleep = c.now, w.sleep
+			p.wall = func() time.Time {
+				if w.second() >= row.Jump.At {
+					return w.now.Add(time.Duration(row.Jump.By) * time.Second)
+				}
+				return w.now
+			}
 			p.Waiting = WaitingLine(&printed, row.Terminal, c.now)
 			err := w.signIn(ctx, p)
 			if !slices.Equal(w.polls, row.Want) {

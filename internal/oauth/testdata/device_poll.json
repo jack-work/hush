@@ -13,5 +13,7 @@
   {"name": "an unknown refusal ends it", "life": 900, "answers": [{"status": 400, "body": "{\"error\":\"invalid_grant\"}"}], "want": [10], "error": "invalid_grant"},
   {"name": "a server error and a dropped connection are waited out", "life": 900, "approved": 25, "answers": [{"status": 502}, {"status": 0, "drop": true}], "want": [10, 20, 30], "error": ""},
   {"name": "cancelled while waiting", "life": 900, "cancel": 25, "want": [10, 20], "error": "context canceled"},
-  {"name": "asked every second for 30 s", "life": 900, "once": 30, "want": [10, 20, 30], "error": "pending"}
+  {"name": "asked every second for 30 s", "life": 900, "once": 30, "want": [10, 20, 30], "error": "pending"},
+  {"name": "a laptop that slept past the stop asks no more", "life": 900, "wall_clock_jumps": {"at": 100, "by": 3600}, "want": [10, 20, 30, 40, 50, 60, 80], "error": "nothing is running"},
+  {"name": "a clock set back makes the sign-in no longer", "life": 900, "wall_clock_jumps": {"at": 100, "by": -3600}, "want": [10, 20, 30, 40, 50, 60, 80, 100, 120, 140, 160, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480, 510, 540, 570, 600], "error": "nothing is running"}
 ]

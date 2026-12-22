@@ -124,6 +124,7 @@ signing in, status and moving a host off the old `services.hush-cred` name: [doc
 | `hush install-units` | let systemd start me on demand, so nobody has to |
 | `hush doctor [--migrate]` | how each command gets its secrets, and what to change |
 | `hush status` / `hush version` | what's running, what's available, which build |
+| `hush oauth cooldown` / `… clear <endpoint>` | endpoints I'm keeping away from, and how to end that |
 | `hush cred serve` / `hush cred login <name>` | the minter, and a terminal sign-in with the minter stopped |
 | `hush ca keygen\|root\|intermediate` | the certificate authority: a key, the root certificate, a node's intermediate |
 | `hush workload serve` / `jwt <aud>...` / `x509 <dir>` | the workload socket that issues SVIDs, and a process asking it for one |
@@ -156,6 +157,7 @@ services.hush-agent.enable = true;
                         …/command.toml     shape: exec, args, env, secrets, oauth
                         …/secrets.toml     key = "AGE-ENC[…]"
 ~/.local/state/hush/oauth/<name>.toml      tokens, encrypted at rest
+~/.local/state/hush/token-cooldown/        token endpoints that said to wait, and until when
 
 /etc/hush/config.toml                      minter: recipient, instances, principals
 /var/lib/hush/                             minter: one sealed token file per instance

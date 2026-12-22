@@ -60,7 +60,12 @@ func init() {
 	credServeCmd.Flags().String("identity-file", "", "age identity file (default $"+credIdentityEnv+")")
 	credServeCmd.Flags().String("socket", "", "bind this path when not socket-activated")
 	credLoginCmd.Flags().Bool("replace", false, "sign in again over a live credential (stop the server first)")
-	credCmd.AddCommand(credServeCmd, credLoginCmd)
+	credCooldownCmd := cooldownCmd(func(cmd *cobra.Command) (string, []string, error) {
+		stateDir, _ := cmd.Flags().GetString("state-dir")
+		return stateDir, oauth.StoredEndpoints(stateDir), nil
+	})
+	credCooldownCmd.PersistentFlags().String("state-dir", "/var/lib/hush-cred", "where the encrypted token files live")
+	credCmd.AddCommand(credServeCmd, credLoginCmd, credCooldownCmd)
 	rootCmd.AddCommand(credCmd)
 }
 

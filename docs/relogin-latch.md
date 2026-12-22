@@ -10,7 +10,11 @@ A transient refusal writes no latch. A 429, or a 503 with a `Retry-After`, close
 
 The limit is per endpoint, so one account's bare 429 also holds the other accounts there for ten minutes. A cached token is served meanwhile; a Copilot token, good for about half an hour, can run out in it.
 
-Any other transient refusal holds only its own credential, with a jittered backoff of one second to five minutes. Both waits are held in memory, so an agent restart forgets them.
+Any other transient refusal holds only its own credential, with a jittered backoff of one second to five minutes. That wait is held in memory, so an agent restart forgets it.
+
+The endpoint's wait is kept in `<state dir>/token-cooldown/`, one file per wait, named `<hash of the endpoint>.<end, unix seconds>`. Only the name is read. Every hush process on the state dir obeys it, a restart keeps it, and a file that is gone means the endpoint is open. The process that sends the first request afterwards says so with `<that name>.claim.<n>`, which lasts 35 seconds; after claim 999 each process tries by itself. The directory must be the user's own and closed to others; if it is not, or cannot be written, waits are kept in memory only and the log says why.
+
+`hush oauth cooldown` lists the waits and `hush oauth cooldown clear <endpoint>` ends one, for example after the server was restarted. For the minter it is `hush cred cooldown`, run as its user. A running agent sees it at the next request somebody makes; a background refresh already asleep keeps to the old time.
 
 The decision reads `relogin_status` and `relogin_code`. Files written before those fields existed carry only the sentence, which `legacyReasonFacts` reads each time the latch is judged, against the formats the grants wrote (`token endpoint 429: ...`, `entra token endpoint ...`, `copilot token exchange ...`, `... token request refused (HTTP 400, code)`) and, when no status is named, against transport failure phrases (`unreachable`, `dial tcp`, `connection refused`, `i/o timeout`). A reason in none of those formats, including the bare `refresh refused` a quoted transport error is scrubbed to, stays latched.
 

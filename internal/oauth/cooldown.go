@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -22,6 +23,7 @@ const (
 	failedProbeFirst  = 20 * time.Second
 	failedProbeMax    = 10 * time.Minute
 	cooldownSlackMost = 30 * time.Second
+	admitTries        = 100
 )
 
 type CoolingError struct {
@@ -60,11 +62,12 @@ func EndpointWait(err error) (*CoolingError, bool) {
 }
 
 type endpointState struct {
-	epoch  uint64
-	until  time.Time
-	slack  time.Duration
-	claim  time.Time
-	failed time.Duration
+	epoch    uint64
+	until    time.Time
+	slack    time.Duration
+	claim    time.Time
+	failed   time.Duration
+	recorded bool
 }
 
 func (s *endpointState) closed() bool    { return !s.until.IsZero() }
@@ -73,11 +76,12 @@ func (s *endpointState) next() time.Time { return s.until.Add(s.slack) }
 type Cooldowns struct {
 	now    func() time.Time
 	slack  func() time.Duration
+	store  *cooldownStore
 	states sync.Map
 }
 
-func NewCooldowns() *Cooldowns {
-	return &Cooldowns{now: time.Now, slack: randomSlack}
+func OpenCooldowns(stateDir string, logger *log.Logger) *Cooldowns {
+	return &Cooldowns{now: time.Now, slack: randomSlack, store: newCooldownStore(stateDir, logger)}
 }
 
 func randomSlack() time.Duration {
@@ -109,6 +113,7 @@ type ticket struct {
 	key   string
 	epoch uint64
 	probe bool
+	claim string
 }
 
 type endpointAnswer struct {
@@ -196,7 +201,40 @@ func (c *Cooldowns) Check(endpoint string) error {
 	if key == "" {
 		return nil
 	}
-	return c.refusal(key, c.state(key).Load(), c.now().Round(0))
+	p, now := c.state(key), c.now().Round(0)
+	c.learn(key, p, now)
+	return c.refusal(key, p.Load(), now)
+}
+
+func (c *Cooldowns) learn(key string, p *atomic.Pointer[endpointState], now time.Time) (storedClosure, bool) {
+	for {
+		s := p.Load()
+		if s.closed() && s.until.After(now.Add(cooldownFarthest)) {
+			p.CompareAndSwap(s, &endpointState{epoch: s.epoch + 1})
+			continue
+		}
+		found, usable := c.store.read(endpointHash(key), now)
+		if !usable {
+			return found, false
+		}
+		next := *s
+		switch {
+		case found.until.IsZero() && s.closed() && s.recorded:
+			next = endpointState{epoch: s.epoch + 1}
+		case found.until.IsZero():
+			return found, true
+		case found.until.After(s.until), s.recorded && found.until.Before(s.until):
+			next = endpointState{epoch: s.epoch + 1, until: found.until, slack: c.slack(), claim: found.claim, failed: s.failed, recorded: true}
+		case found.until.Equal(s.until):
+			next.recorded = true
+			if found.claim.After(s.claim) {
+				next.claim = found.claim
+			}
+		}
+		if next == *s || p.CompareAndSwap(s, &next) {
+			return found, true
+		}
+	}
 }
 
 func (c *Cooldowns) admit(endpoint string) (ticket, error) {
@@ -205,18 +243,43 @@ func (c *Cooldowns) admit(endpoint string) (ticket, error) {
 		return ticket{}, nil
 	}
 	p := c.state(key)
-	for {
-		s, now := p.Load(), c.now().Round(0)
+	for range admitTries {
+		now := c.now().Round(0)
+		found, usable := c.learn(key, p, now)
+		s := p.Load()
 		if err := c.refusal(key, s, now); err != nil {
 			return ticket{}, err
 		}
 		if !s.closed() {
 			return ticket{key: key, epoch: s.epoch}, nil
 		}
+		t := ticket{key: key, epoch: s.epoch, probe: true}
+		if usable && found.until.Equal(s.until) && found.claims < lastClaim {
+			name, taken, err := c.store.take(key, s.until, found.claims+1, now)
+			if err == nil && !taken {
+				continue
+			}
+			t.claim = name
+		}
+		if c.claim(p, s, t, now) {
+			return t, nil
+		}
+	}
+	return ticket{}, &CoolingError{Endpoint: key, Next: c.now().Round(0).Add(probeClaimLasts), Probing: true}
+}
+
+func (c *Cooldowns) claim(p *atomic.Pointer[endpointState], s *endpointState, t ticket, now time.Time) bool {
+	for {
 		claimed := *s
 		claimed.claim = now.Add(probeClaimLasts)
 		if p.CompareAndSwap(s, &claimed) {
-			return ticket{key: key, epoch: s.epoch, probe: true}, nil
+			return true
+		}
+		if s = p.Load(); t.claim == "" || s.epoch != t.epoch {
+			if t.claim != "" {
+				c.store.giveBack(t.claim)
+			}
+			return false
 		}
 	}
 }
@@ -229,8 +292,34 @@ func (c *Cooldowns) settle(t ticket, a endpointAnswer) (held bool) {
 	for {
 		s, now := p.Load(), c.now().Round(0)
 		next, held := s.after(t, a, now, c.slack)
-		if next == nil || p.CompareAndSwap(s, next) {
+		switch {
+		case next == nil:
 			return held
+		case !a.sent && t.claim != "":
+			c.store.giveBack(t.claim)
+		case !next.closed():
+			c.store.opened(t.key, s.until, now)
+		}
+		if !p.CompareAndSwap(s, next) {
+			continue
+		}
+		if a.sent && next.closed() && c.store.shut(t.key, next.until, now) {
+			c.record(p, next.epoch)
+		}
+		return held
+	}
+}
+
+func (c *Cooldowns) record(p *atomic.Pointer[endpointState], epoch uint64) {
+	for {
+		s := p.Load()
+		if s.epoch != epoch || s.recorded {
+			return
+		}
+		recorded := *s
+		recorded.recorded = true
+		if p.CompareAndSwap(s, &recorded) {
+			return
 		}
 	}
 }
@@ -238,7 +327,7 @@ func (c *Cooldowns) settle(t ticket, a endpointAnswer) (held bool) {
 func (s *endpointState) after(t ticket, a endpointAnswer, now time.Time, slack func() time.Duration) (*endpointState, bool) {
 	own := t.probe && t.epoch == s.epoch && s.closed()
 	if wait, ok := a.closes(); ok {
-		until := now.Add(wait)
+		until := wholeSecond(now.Add(wait))
 		if !own && s.closed() && !until.After(s.until) {
 			return nil, true
 		}
@@ -257,8 +346,15 @@ func (s *endpointState) after(t ticket, a endpointAnswer, now time.Time, slack f
 	}
 	next.epoch++
 	next.failed = min(max(2*s.failed, failedProbeFirst), failedProbeMax)
-	next.until, next.slack = now.Add(next.failed), 0
+	next.until, next.slack, next.recorded = wholeSecond(now.Add(next.failed)), 0, false
 	return &next, true
+}
+
+func wholeSecond(t time.Time) time.Time {
+	if whole := t.Truncate(time.Second); whole.Before(t) {
+		return whole.Add(time.Second)
+	}
+	return t
 }
 
 func (c *Cooldowns) wait(endpoint string) time.Duration {
@@ -274,6 +370,9 @@ func (c *Cooldowns) wait(endpoint string) time.Duration {
 }
 
 func (c *Cooldowns) Ask(endpoint string, client *http.Client, send func(*http.Client) (Tokens, error)) (Tokens, error) {
+	if client == nil {
+		return Tokens{}, fmt.Errorf("%w: no http client", ErrRefreshTransient)
+	}
 	t, err := c.admit(endpoint)
 	if err != nil {
 		return Tokens{}, err

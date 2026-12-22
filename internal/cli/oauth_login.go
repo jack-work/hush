@@ -71,6 +71,11 @@ func runOAuthLogin(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("authorize_url, token_url, redirect_uri, and client_id are all required")
 	}
 
+	cooldowns := openCooldowns(cfg.StateDir)
+	if err := cooldowns.Check(tokURL); err != nil {
+		return err
+	}
+
 	c, err := connectAgent(context.Background())
 	if err != nil {
 		return err
@@ -81,7 +86,9 @@ func runOAuthLogin(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	tokens, err := oauth.GenericEndpoint(tokURL, clientID, redirURI).ExchangeCode(context.Background(), &http.Client{Timeout: 30 * time.Second}, login.code, login.state, login.verifier)
+	tokens, err := cooldowns.Ask(tokURL, &http.Client{Timeout: 30 * time.Second}, func(httpc *http.Client) (oauth.Tokens, error) {
+		return oauth.GenericEndpoint(tokURL, clientID, redirURI).ExchangeCode(context.Background(), httpc, login.code, login.state, login.verifier)
+	})
 	if err != nil {
 		return fmt.Errorf("token exchange: %w", err)
 	}

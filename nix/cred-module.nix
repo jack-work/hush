@@ -492,6 +492,7 @@ let
       (pkgs.writeShellScriptBin "hush-cred" ''
         case "''${1-}" in
           login|serve) sub=$1; shift; exec ${hush} cred "$sub" --config ${configPath} --state-dir ${L.stateDir} "$@" ;;
+          cooldown) shift; exec ${hush} cred cooldown --state-dir ${L.stateDir} "$@" ;;
           *) exec ${hush} cred "$@" ;;
         esac
       '')

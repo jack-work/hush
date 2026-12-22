@@ -233,7 +233,7 @@ func NewManager(stateDir string, identities []age.Identity, recipient age.Recipi
 		syncFile:      (*os.File).Sync,
 		renameFile:    os.Rename,
 		syncDirectory: (*os.File).Sync,
-		cooldowns:     NewCooldowns(),
+		cooldowns:     OpenCooldowns(stateDir, logger),
 	}
 	m.cooldowns.now = func() time.Time { return m.now() }
 	return m
@@ -272,6 +272,7 @@ func (m *Manager) Start() error {
 		return err
 	}
 	defer m.work.Done()
+	m.cooldowns.store.sweep(m.now())
 	dir := m.oauthDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {

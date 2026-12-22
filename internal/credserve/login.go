@@ -115,6 +115,10 @@ func (l *Login) pasteLogin(ctx context.Context, in Instance) (oauth.Tokens, erro
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
+	cooldowns := oauth.OpenCooldowns(l.StateDir, discardLogger())
+	if err := cooldowns.Check(in.TokenURL); err != nil {
+		return oauth.Tokens{}, err
+	}
 	fmt.Fprintf(l.Out, "Open this URL, sign in, and paste the code it shows:\n\n  %s\n\n", oauth.PasteAuthorizeURL(in.AuthorizeURL, in.ClientID, in.RedirectURI, in.Scopes, pkce, state))
 	raw, err := l.ReadCode("code#state: ")
 	if err != nil {
@@ -124,7 +128,9 @@ func (l *Login) pasteLogin(ctx context.Context, in Instance) (oauth.Tokens, erro
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	return oauth.GenericEndpoint(in.TokenURL, in.ClientID, in.RedirectURI).ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
+	return cooldowns.Ask(in.TokenURL, l.Client, func(client *http.Client) (oauth.Tokens, error) {
+		return oauth.GenericEndpoint(in.TokenURL, in.ClientID, in.RedirectURI).ExchangeCode(ctx, client, code, state, pkce.Verifier)
+	})
 }
 
 var pastePrompts = map[oauth.Callback]struct{ intro, prompt string }{
@@ -144,6 +150,10 @@ func (l *Login) pinnedLogin(ctx context.Context, in Instance, p oauth.Provider) 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
+	cooldowns := oauth.OpenCooldowns(l.StateDir, discardLogger())
+	if err := cooldowns.Check(p.TokenURL); err != nil {
+		return oauth.Tokens{}, err
+	}
 	var code string
 	if p.Callback == oauth.CallbackLoopback {
 		var cancel context.CancelFunc
@@ -156,7 +166,9 @@ func (l *Login) pinnedLogin(ctx context.Context, in Instance, p oauth.Provider) 
 	if err != nil {
 		return oauth.Tokens{}, err
 	}
-	return p.Endpoint(0, in.ClientSecretFile).ExchangeCode(ctx, l.Client, code, state, pkce.Verifier)
+	return cooldowns.Ask(p.TokenURL, l.Client, func(client *http.Client) (oauth.Tokens, error) {
+		return p.Endpoint(0, in.ClientSecretFile).ExchangeCode(ctx, client, code, state, pkce.Verifier)
+	})
 }
 
 func (l *Login) pasted(p oauth.Provider, pkce oauth.PKCE, state string) (string, error) {

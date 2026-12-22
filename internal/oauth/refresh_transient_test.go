@@ -106,53 +106,156 @@ func (f *transientFixture) wantPairKept(t *testing.T) {
 
 var grantKinds = map[string]string{"refresh_token": "", "client_credentials": GrantClientCredentials}
 
-func TestTransientRefusalKeepsThePairAndALaterRefreshSucceeds(t *testing.T) {
-	throttled := `{"error":"temporarily_unavailable","error_description":"Too many requests. The endpoint is temporarily unavailable. Try again later."}`
-	cases := []struct {
-		name string
-		rep  reply
-		wait time.Duration
-	}{
-		{"429 with Retry-After", reply{429, map[string]string{"Retry-After": "120"}, throttled}, 120 * time.Second},
-		{"429 asking for 1933 s", reply{429, map[string]string{"Retry-After": "1933"}, throttled}, 1933 * time.Second},
-		{"429 asking for more than a day", reply{429, map[string]string{"Retry-After": "86401"}, throttled}, 24 * time.Hour},
-		{"429 without Retry-After", reply{429, nil, throttled}, time.Second},
-		{"503", reply{503, nil, "upstream down"}, time.Second},
-		{"503 with Retry-After", reply{503, map[string]string{"Retry-After": "30"}, ""}, 30 * time.Second},
-		{"temporarily_unavailable on 400", reply{400, nil, throttled}, time.Second},
-		{"slow_down on 400", reply{400, nil, `{"error":"slow_down"}`}, time.Second},
+type overHandler struct{ http.Handler }
+
+func (h overHandler) RoundTrip(r *http.Request) (*http.Response, error) {
+	served := r.Clone(r.Context())
+	if served.Body == nil {
+		served.Body = http.NoBody
 	}
-	for kind, grant := range grantKinds {
-		for _, c := range cases {
-			t.Run(kind+"/"+c.name, func(t *testing.T) {
-				f := newTransientFixture(t, grant)
-				f.end.answer(c.rep)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, served)
+	return rec.Result(), nil
+}
+
+type grantCase struct {
+	cfg    Config
+	seed   Tokens
+	minted string
+}
+
+func everyGrant() map[string]grantCase {
+	pair := Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 600}
+	const next = `{"access_token":"A2","refresh_token":"R2","expires_in":600}`
+	plain := Config{Name: "prov", TokenURL: "https://token.invalid/oauth/token", ClientID: "client-1"}
+	secret := plain
+	secret.Grant = GrantClientCredentials
+	return map[string]grantCase{
+		GrantRefreshToken:      {plain, pair, next},
+		GrantClientCredentials: {secret, pair, next},
+		GrantEntra:             {entraConfig(), pair, next},
+		GrantAnthropic:         {anthropicConfig(), anthropicSeed(), next},
+		GrantChatGPT:           {chatGPTConfig(), chatGPTSeed(), fmt.Sprintf(`{"access_token":%q,"refresh_token":"R2","expires_in":600}`, chatGPTJWT("account_1"))},
+		GrantCopilot:           {copilotConfig("https://token.invalid/copilot"), pair, fmt.Sprintf(`{"token":"A2","expires_at":%d}`, time.Now().Add(time.Hour).Unix())},
+	}
+}
+
+func newGrantFixture(t *testing.T, g grantCase) *transientFixture {
+	t.Helper()
+	end := &scriptedEndpoint{}
+	m := newTestManager(t, t.TempDir(), newTestKey(t))
+	clock := time.Unix(1_000_000, 0)
+	m.now = func() time.Time { return clock }
+	m.jitter = func(d time.Duration) time.Duration { return d }
+	m.httpClient = &http.Client{Transport: overHandler{end}}
+	if err := m.Register(g.cfg, g.seed); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	st := m.lookup(g.cfg.Name)
+	withPrev := *st.tokens.Load()
+	withPrev.prevRefresh = "R0"
+	st.tokens.Store(&withPrev)
+	return &transientFixture{m: m, end: end, clock: &clock, cfg: g.cfg}
+}
+
+type verdict struct {
+	class   error
+	posts   int
+	wait    time.Duration
+	latched bool
+}
+
+func TestEveryGrantReadsARefusalTheSameWay(t *testing.T) {
+	retry := func(v string) map[string]string { return map[string]string{"Retry-After": v} }
+	waits := func(d time.Duration) verdict { return verdict{class: ErrRefreshTransient, posts: 1, wait: d} }
+	// The dead verdict costs two requests: the previous refresh token is tried once.
+	dead := verdict{class: ErrRefreshPermanent, posts: 2, latched: true}
+	throttled := `{"error":"temporarily_unavailable","error_description":"Too many requests. Try again later."}`
+	github := func(v verdict) *verdict { return &v }
+	refused := func(code string) string { return `{"error":"` + code + `"}` }
+
+	rows := []struct {
+		name    string
+		rep     reply
+		want    verdict
+		copilot *verdict // where GitHub's rule differs: only a 401 is the credential's own
+	}{
+		{name: "429 asking for 1933 s", rep: reply{429, retry("1933"), throttled}, want: waits(1933 * time.Second)},
+		{name: "429 asking for a day", rep: reply{429, retry("86400"), throttled}, want: waits(24 * time.Hour)},
+		{name: "429 asking for more than a day", rep: reply{429, retry("86401"), throttled}, want: waits(24 * time.Hour)},
+		{name: "429 asking for more than fits", rep: reply{429, retry("99999999999999999999"), throttled}, want: waits(24 * time.Hour)},
+		{name: "429 naming a date", rep: reply{429, retry("in 1933 s"), throttled}, want: waits(1933 * time.Second)},
+		{name: "429 naming a past date", rep: reply{429, retry("in -3600 s"), throttled}, want: waits(time.Second)},
+		{name: "429 naming no wait", rep: reply{429, nil, throttled}, want: waits(time.Second)},
+		{name: "429 naming a negative wait", rep: reply{429, retry("-5"), throttled}, want: waits(time.Second)},
+		{name: "429 naming junk", rep: reply{429, retry("soon"), throttled}, want: waits(time.Second)},
+		{name: "429 with an HTML body", rep: reply{429, retry("60"), "<html>"}, want: waits(time.Minute)},
+		{name: "503 asking for 30 s", rep: reply{503, retry("30"), ""}, want: waits(30 * time.Second)},
+		{name: "503", rep: reply{503, nil, "upstream down"}, want: waits(time.Second)},
+		{name: "500", rep: reply{500, nil, refused("server_error")}, want: waits(time.Second)},
+		{name: "400 temporarily_unavailable", rep: reply{400, nil, throttled}, want: waits(time.Second)},
+		{name: "400 slow_down", rep: reply{400, nil, refused("slow_down")}, want: waits(time.Second)},
+		{name: "401 invalid_client", rep: reply{401, nil, refused("invalid_client")}, want: dead},
+		{name: "401 with an HTML body", rep: reply{401, nil, "<html>"}, want: dead},
+		{name: "400 invalid_grant", rep: reply{400, nil, refused("invalid_grant")}, want: dead, copilot: github(waits(time.Second))},
+		{name: "400 invalid_grant asking for 60 s", rep: reply{400, retry("60"), refused("invalid_grant")}, want: dead, copilot: github(waits(time.Minute))},
+		{name: "400 invalid_request", rep: reply{400, nil, refused("invalid_request")}, want: dead, copilot: github(waits(time.Second))},
+		{name: "400 invalid_scope", rep: reply{400, nil, refused("invalid_scope")}, want: dead, copilot: github(waits(time.Second))},
+		{name: "400 unauthorized_client", rep: reply{400, nil, refused("unauthorized_client")}, want: dead, copilot: github(waits(time.Second))},
+		{name: "400 unsupported_grant_type", rep: reply{400, nil, refused("unsupported_grant_type")}, want: dead, copilot: github(waits(time.Second))},
+		{name: "403 with an HTML body", rep: reply{403, nil, "<html>"}, want: dead, copilot: github(waits(time.Second))},
+	}
+
+	grants := everyGrant()
+	for _, name := range GrantNames() {
+		if _, ok := grants[name]; !ok {
+			t.Errorf("grant %s has no row in everyGrant", name)
+		}
+	}
+	for kind, g := range grants {
+		for _, row := range rows {
+			t.Run(kind+"/"+row.name, func(t *testing.T) {
+				want, rep, slack := row.want, row.rep, time.Duration(0)
+				if kind == GrantCopilot && row.copilot != nil {
+					want = *row.copilot
+				}
+				var secs int
+				if n, _ := fmt.Sscanf(rep.header["Retry-After"], "in %d s", &secs); n == 1 {
+					rep.header = retry(time.Now().Add(time.Duration(secs) * time.Second).UTC().Format(http.TimeFormat))
+					slack = min(5*time.Second, want.wait/2)
+				}
+				f := newGrantFixture(t, g)
+				f.end.answer(rep)
 
 				_, err := f.m.Refresh(f.cfg.Name)
-				if !errors.Is(err, ErrRefreshTransient) || errors.Is(err, ErrRefreshPermanent) {
-					t.Fatalf("err = %v, want transient only", err)
+				if !errors.Is(err, want.class) || errors.Is(err, ErrRefreshTransient) == errors.Is(err, ErrRefreshPermanent) {
+					t.Fatalf("err = %v, want only %v", err, want.class)
 				}
-				if got := f.end.count(); got != 1 {
-					t.Fatalf("%d POSTs for one transient refusal, want 1: the previous token must not be tried", got)
+				if got := f.end.count(); got != want.posts {
+					t.Fatalf("%d requests for one refusal, want %d", got, want.posts)
 				}
-				f.wantPairKept(t)
-
-				f.advance(c.wait - time.Millisecond)
-				if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) {
-					t.Fatalf("inside the wait: err = %v", err)
-				}
-				if got := f.end.count(); got != 1 {
-					t.Fatalf("POSTed again %s early", time.Millisecond)
+				if stored := f.stored(t); (stored.relogin != "") != want.latched || stored.refresh != g.seed.RefreshToken || stored.access != g.seed.AccessToken {
+					t.Fatalf("disk: latch %q, pair kept %v; want latched %v and the pair kept", stored.relogin, stored.refresh == g.seed.RefreshToken && stored.access == g.seed.AccessToken, want.latched)
 				}
 
-				f.end.answer(minted("A2", "R2"))
-				f.advance(time.Millisecond)
-				got, err := f.m.Refresh(f.cfg.Name)
-				if err != nil || got != "A2" {
-					t.Fatalf("after the wait: %q, %v; want A2", got, err)
+				f.end.answer(reply{status: 200, body: g.minted})
+				if want.latched {
+					f.advance(48 * time.Hour)
+					if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshPermanent) || f.end.count() != want.posts {
+						t.Fatalf("a dead credential asked again: %v, %d requests", err, f.end.count())
+					}
+					return
 				}
-				if tok := f.stored(t); tok.access != "A2" || tok.relogin != "" {
-					t.Fatalf("disk after recovery = %q relogin %q", tok.access, tok.relogin)
+				f.advance(want.wait - slack - time.Millisecond)
+				if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) || f.end.count() != want.posts {
+					t.Fatalf("asked again before %s: %v, %d requests", want.wait, err, f.end.count())
+				}
+				f.advance(slack + time.Millisecond)
+				if _, err := f.m.Refresh(f.cfg.Name); err != nil || f.end.count() != want.posts+1 {
+					t.Fatalf("not asked again after %s: %v, %d requests", want.wait, err, f.end.count())
+				}
+				if stored := f.stored(t); stored.access == g.seed.AccessToken && kind != GrantChatGPT || stored.relogin != "" {
+					t.Fatalf("disk after recovery: latch %q, access unchanged", stored.relogin)
 				}
 			})
 		}
@@ -198,62 +301,6 @@ func TestASignInEndsARunningRetryAfter(t *testing.T) {
 	f.end.answer(minted("A6", "R6"))
 	if got, err := f.m.Refresh(f.cfg.Name); err != nil || got != "A6" {
 		t.Fatalf("a refresh right after a sign-in = %q, %v; want A6", got, err)
-	}
-}
-
-func TestRetryAfterHTTPDate(t *testing.T) {
-	f := newTransientFixture(t, "")
-	at := time.Now().Add(90 * time.Second).UTC().Format(http.TimeFormat)
-	f.end.answer(reply{503, map[string]string{"Retry-After": at}, ""})
-	if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshTransient) {
-		t.Fatalf("err = %v", err)
-	}
-	f.advance(60 * time.Second)
-	f.m.Refresh(f.cfg.Name)
-	if got := f.end.count(); got != 1 {
-		t.Fatalf("POSTed before the date: %d", got)
-	}
-	f.end.answer(minted("A2", "R2"))
-	f.advance(31 * time.Second)
-	if got, err := f.m.Refresh(f.cfg.Name); err != nil || got != "A2" {
-		t.Fatalf("after the date: %q, %v", got, err)
-	}
-}
-
-func TestTerminalRefusalClearsThePairAndStaysCleared(t *testing.T) {
-	cases := []struct {
-		name string
-		rep  reply
-	}{
-		{"invalid_grant", reply{400, nil, `{"error":"invalid_grant","error_description":"The refresh token has not been found"}`}},
-		{"invalid_client", reply{401, nil, `{"error":"invalid_client"}`}},
-		{"unauthorized_client", reply{400, nil, `{"error":"unauthorized_client"}`}},
-		{"invalid_request", reply{400, nil, `{"error":"invalid_request"}`}},
-		{"unsupported_grant_type", reply{400, nil, `{"error":"unsupported_grant_type"}`}},
-		{"invalid_scope", reply{400, nil, `{"error":"invalid_scope"}`}},
-	}
-	for kind, grant := range grantKinds {
-		for _, c := range cases {
-			t.Run(kind+"/"+c.name, func(t *testing.T) {
-				f := newTransientFixture(t, grant)
-				f.end.answer(c.rep)
-				if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshPermanent) {
-					t.Fatalf("err = %v, want permanent", err)
-				}
-				if tok := f.stored(t); tok.relogin == "" {
-					t.Fatal("a terminal refusal left the credential usable on disk")
-				}
-				posts := f.end.count()
-				f.end.answer(minted("A2", "R2"))
-				f.advance(time.Hour)
-				if _, err := f.m.Refresh(f.cfg.Name); !errors.Is(err, ErrRefreshPermanent) {
-					t.Fatalf("a dead credential refreshed again: %v", err)
-				}
-				if got := f.end.count(); got != posts {
-					t.Fatalf("POSTed %d more times for a credential known dead", got-posts)
-				}
-			})
-		}
 	}
 }
 

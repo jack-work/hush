@@ -1,1 +1,5 @@
 d061030f6f72b8dbaf2eb75bd39991ff4f920656 on master as 08cf74d, rewritten to drop a stray master.zip; the two trees differ by that file only
+be3c7ae7c0cd64583c80394aa8176b9c85ad5857 on master as 4278fd5, which also changes the antigravity grant the 0.18 line does not have
+3d35e45a20526115dcc5b7d31fa2d58bdd3d5c74 on master as 5e286e9, which also changes the antigravity grant the 0.18 line does not have
+6be59e3fa933101e4eb0243ca21a4d6b56110416 on master in its own form, "oauth: one table says how every grant reads a refusal", with the antigravity row and without the previous refresh token master no longer tries
+d768b8a0b934b753b0564c578b448d7e71b387db the version bump of 0.18.6; master has its own version

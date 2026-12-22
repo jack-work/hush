@@ -221,6 +221,8 @@ identity stored as `[]byte`, zeroed on every exit path. passphrase buffer zeroed
 
 one of me at a time: exclusive `flock` on `agent.pid` for the agent, a state lock for the minter, held for life, and the kernel lets go when I do. if my refresh token gets rotated out from under me, I take the newer one off disk and carry on; I never fall back to the refresh token my current one replaced, since a provider may revoke the whole grant for it.
 
+I don't talk to strangers. a client checks that the agent on the other end runs as you before it sends a word. without `XDG_RUNTIME_DIR` my socket lives in `/tmp/hush-<uid>`, and I won't use that dir unless it's yours and closed to everyone else.
+
 the refusals have tests that prove I refuse. the minter's sockets, fence and host moves are checked in NixOS VM tests (`nix/cred-test.nix`, `nix/cred-rename-test.nix`).
 
 ## compared to that other fella

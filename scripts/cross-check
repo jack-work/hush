@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -uo pipefail
+cd "$(dirname "$0")/.."
+bad=0
+while IFS=/ read -r os arch; do
+  for step in build vet; do
+    if CGO_ENABLED=0 GOOS=$os GOARCH=$arch go $step ./... </dev/null; then
+      echo "ok   $os/$arch $step"
+    else
+      echo "FAIL $os/$arch $step"
+      bad=1
+    fi
+  done
+done < "${1:-scripts/cross-targets}"
+exit $bad

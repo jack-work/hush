@@ -24,8 +24,6 @@ import (
 	"filippo.io/age"
 )
 
-const coolEndpoint = "https://auth.example/api/oidc/token"
-
 type coolCredential struct {
 	Name   string `json:"name"`
 	URL    string `json:"url"`

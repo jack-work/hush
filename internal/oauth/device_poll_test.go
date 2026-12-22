@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+const coolEndpoint = "https://auth.example/api/oidc/token"
+
 func loadRows[T any](t *testing.T, path string) []T {
 	t.Helper()
 	raw, err := os.ReadFile(path)

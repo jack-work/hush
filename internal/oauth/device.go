@@ -168,6 +168,9 @@ func RequestDeviceCode(ctx context.Context, doer httpDoer, endpoint, clientID, s
 	if da.DeviceCode == "" || da.UserCode == "" {
 		return nil, fmt.Errorf("device authorization: provider returned no device/user code")
 	}
+	if da.VerificationURI == "" {
+		return nil, fmt.Errorf("device authorization: provider returned no sign-in address")
+	}
 	da.issued = time.Now()
 	// Pin the deadline now, while "now" is when the code was issued.
 	if da.ExpiresIn > 0 {

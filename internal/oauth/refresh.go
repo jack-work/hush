@@ -24,8 +24,10 @@ func refusingRedirects(doer httpDoer) (*http.Client, bool) {
 	return &copy, true
 }
 
+const tokenAnswerMost = 30 * time.Second
+
 func defaultHTTPClient() *http.Client {
-	return &http.Client{Timeout: 30 * time.Second}
+	return &http.Client{Timeout: tokenAnswerMost}
 }
 
 // doRefresh performs (or joins) a refresh for one config and atomically
@@ -219,7 +221,7 @@ func (m *Manager) mint(st *configState, durable string) (Tokens, error) {
 		return Tokens{}, err
 	}
 	return m.ask(st.cfg.TokenURL, func(client *http.Client) (Tokens, error) {
-		return g.Mint(m.ctx, client, m.withClientSecretFile(st.cfg), durable)
+		return g.Mint(m.sendCtx, client, m.withClientSecretFile(st.cfg), durable)
 	})
 }
 

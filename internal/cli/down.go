@@ -23,6 +23,8 @@ var downCmd = &cobra.Command{
 	RunE:  runDown,
 }
 
+const unansweredWait, drainWait = 5 * time.Second, 45 * time.Second
+
 // runDown decides liveness by probing the agent's single-instance lock
 // rather than pid heuristics: the shared lock can be taken iff no agent
 // holds the exclusive one. The PID file is never removed (it is the lock
@@ -54,7 +56,12 @@ func runDown(cmd *cobra.Command, args []string) error {
 	pid, perr := singleton.Holder(pidPath)
 
 	spared := false
-	if err := client.NewWithSocket(sockPath).Shutdown(); err != nil && perr == nil && pid > 0 {
+	wait := drainWait
+	err := client.NewWithSocket(sockPath).Shutdown()
+	if err != nil {
+		wait = unansweredWait
+	}
+	if err != nil && perr == nil && pid > 0 {
 		if proc, e := os.FindProcess(pid); e == nil {
 			if spared = !singleton.HeldBy(pidPath, pid); !spared {
 				proc.Kill()
@@ -64,7 +71,7 @@ func runDown(cmd *cobra.Command, args []string) error {
 	}
 
 	// The agent releases the lock as the last step of its shutdown.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		if free, _ := singleton.Free(pidPath); free {
 			fmt.Fprintf(os.Stderr, "agent (pid %d) stopped\n", pid)
@@ -76,5 +83,5 @@ func runDown(cmd *cobra.Command, args []string) error {
 	if spared {
 		return fmt.Errorf("the agent did not answer, and hush could not confirm that pid %d holds the lock at %s: it was left alone. If it is the agent, stop pid %d yourself", pid, pidPath, pid)
 	}
-	return fmt.Errorf("agent (pid %d) did not stop within 5s", pid)
+	return fmt.Errorf("agent (pid %d) did not stop within %s", pid, wait)
 }

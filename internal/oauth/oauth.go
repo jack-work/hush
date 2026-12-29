@@ -205,6 +205,10 @@ type Manager struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	sendCtx    context.Context
+	cancelSend context.CancelFunc
+	answerWait time.Duration
+
 	// httpClient is overridable for tests.
 	httpClient *http.Client
 
@@ -223,6 +227,7 @@ type Manager struct {
 // existing configs from disk and begin proactive refresh.
 func NewManager(stateDir string, identities []age.Identity, recipient age.Recipient, logger *log.Logger) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
+	sendCtx, cancelSend := context.WithCancel(context.Background())
 	m := &Manager{
 		stateDir:      stateDir,
 		identities:    identities,
@@ -231,6 +236,9 @@ func NewManager(stateDir string, identities []age.Identity, recipient age.Recipi
 		configs:       make(map[string]*configState),
 		ctx:           ctx,
 		cancel:        cancel,
+		sendCtx:       sendCtx,
+		cancelSend:    cancelSend,
+		answerWait:    tokenAnswerMost,
 		httpClient:    defaultHTTPClient(),
 		now:           time.Now,
 		jitter:        equalJitter,
@@ -341,7 +349,7 @@ func (m *Manager) Register(cfg Config, tok Tokens) error {
 	// first call whether the credential was ever any good.
 	if tok.AccessToken == "" && g.MintsOnRegister() {
 		minted, err := m.ask(cfg.TokenURL, func(client *http.Client) (Tokens, error) {
-			return g.Mint(m.ctx, client, cfg, tok.RefreshToken)
+			return g.Mint(m.sendCtx, client, cfg, tok.RefreshToken)
 		})
 		if err != nil {
 			if m.closing() {

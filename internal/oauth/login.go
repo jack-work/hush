@@ -58,7 +58,7 @@ func (m *Manager) CompleteLogin(ctx context.Context, cfg Config, code, state, ve
 		return ErrOperationBusy
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(m.ctx, cancel)
+	stop := context.AfterFunc(m.sendCtx, cancel)
 	defer stop()
 	defer cancel()
 	if err := ctx.Err(); err != nil {

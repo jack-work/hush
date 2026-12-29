@@ -45,6 +45,7 @@ func (d *drainDoer) Do(r *http.Request) (*http.Response, error) {
 func startDrainFixture(t *testing.T, mode string) (*Manager, *drainDoer, *bytes.Buffer, func()) {
 	t.Helper()
 	m := newTestManager(t, t.TempDir(), newTestKey(t))
+	m.answerWait = 0
 	var logs bytes.Buffer
 	m.logger = log.New(&logs, "", 0)
 	if err := m.Register(testCfg, Tokens{AccessToken: "A1", RefreshToken: "R1", ExpiresIn: 3600}); err != nil {
@@ -221,6 +222,7 @@ func TestRealTLSPartialRotationResponseRemainsUncertain(t *testing.T) {
 	}))
 	defer server.Close()
 	m := newTestManager(t, t.TempDir(), newTestKey(t))
+	m.answerWait = 0
 	cfg := testCfg
 	cfg.TokenURL = server.URL
 	m.SetHTTPClient(server.Client())
@@ -518,6 +520,7 @@ func TestStopDrainsActiveChatGPTLoginCompletion(t *testing.T) {
 	for _, mode := range []string{"success", "transport"} {
 		t.Run(mode, func(t *testing.T) {
 			m := newTestManager(t, t.TempDir(), newTestKey(t))
+			m.answerWait = 0
 			cfg := chatGPTConfig()
 			if err := m.Register(cfg, chatGPTSeed()); err != nil {
 				t.Fatal(err)

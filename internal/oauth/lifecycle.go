@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 var ErrStopped = errors.New("oauth: manager is stopped")
@@ -40,6 +41,11 @@ func (m *Manager) Stop() error {
 		m.cancel()
 	}
 	m.lifeMu.Unlock()
+	if m.cancelSend != nil {
+		giveUp := time.AfterFunc(m.answerWait, m.cancelSend)
+		defer giveUp.Stop()
+		defer m.cancelSend()
+	}
 	m.work.Wait()
 	m.saveSuccessorsLeft()
 	m.mu.Lock()

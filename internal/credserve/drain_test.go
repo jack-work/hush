@@ -61,8 +61,6 @@ func drainChild() int {
 	manager := oauth.NewManager(dir, []age.Identity{key}, key.Recipient(), log.New(io.Discard, "", 0))
 	manager.SetHTTPClient(&http.Client{Transport: drainRoundTrip(func(req *http.Request) (*http.Response, error) {
 		phase("refresh_entered", "")
-		<-req.Context().Done()
-		phase("refresh_cancelled", "")
 		control, err := input.ReadString('\n')
 		if err != nil || control != "release\n" {
 			return nil, errors.New("fake response unavailable")
@@ -82,6 +80,7 @@ func drainChild() int {
 	observer := make(chan struct{})
 	go func() {
 		<-ctx.Done()
+		phase("stopping", "")
 		err := manager.Stop()
 		state := "clean"
 		if err != nil {
@@ -196,7 +195,7 @@ func TestChildOwnerLockHeldUntilManagerAndHTTPDrain(t *testing.T) {
 			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 				t.Fatal(err)
 			}
-			phase("refresh_cancelled")
+			phase("stopping")
 			if lock, err := LockState(dir); err == nil {
 				lock.Close()
 				t.Fatal("owner lock released while valid response was still pending")

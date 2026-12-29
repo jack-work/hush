@@ -150,7 +150,7 @@ func TestDevicePolling(t *testing.T) {
 				}
 				return w.now
 			}
-			p.Waiting = WaitingLine(&printed, row.Terminal, c.now)
+			p.Waiting = waitingLine(&printed, row.Terminal, c.now, func(time.Time) time.Time { return p.wall() })
 			err := w.signIn(ctx, p)
 			if !slices.Equal(w.polls, row.Want) {
 				t.Fatalf("asked at %v, want %v", w.polls, row.Want)

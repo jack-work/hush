@@ -289,7 +289,7 @@ func (p *DevicePoller) wallClock(now time.Time) time.Time {
 	if p.wall != nil {
 		return p.wall()
 	}
-	return now.Round(0)
+	return wallOf(now)
 }
 
 func NewDevicePoller(c *Cooldowns, client *http.Client, endpoint, clientID string) *DevicePoller {
@@ -367,11 +367,21 @@ func (p *DevicePoller) Once(ctx context.Context, da *DeviceAuth) (Tokens, error)
 }
 
 func WaitingLine(w io.Writer, rewrite bool, now func() time.Time) func(*DeviceAuth) {
-	show := TimeLeftLine(w, rewrite, now)
+	return waitingLine(w, rewrite, now, wallOf)
+}
+
+func waitingLine(w io.Writer, rewrite bool, now func() time.Time, wall func(time.Time) time.Time) func(*DeviceAuth) {
+	show := timeLeftLine(w, rewrite, now, wall)
 	return func(da *DeviceAuth) { show(da.Stops()) }
 }
 
+func wallOf(at time.Time) time.Time { return at.Round(0) }
+
 func TimeLeftLine(w io.Writer, rewrite bool, now func() time.Time) func(stops time.Time) {
+	return timeLeftLine(w, rewrite, now, wallOf)
+}
+
+func timeLeftLine(w io.Writer, rewrite bool, now func() time.Time, wall func(time.Time) time.Time) func(stops time.Time) {
 	var last time.Time
 	return func(stops time.Time) {
 		at := now()
@@ -379,7 +389,7 @@ func TimeLeftLine(w io.Writer, rewrite bool, now func() time.Time) func(stops ti
 			return
 		}
 		last = at
-		left := max(stops.Sub(at), 0).Round(time.Second)
+		left := max(min(stops.Sub(at), wallOf(stops).Sub(wall(at))), 0).Round(time.Second)
 		line := fmt.Sprintf("Waiting for approval: %d min %d s left, stops by itself at %s.", int(left.Minutes()), int(left.Seconds())%60, stops.Format("15:04"))
 		if rewrite {
 			fmt.Fprint(w, "\r\033[K"+line)

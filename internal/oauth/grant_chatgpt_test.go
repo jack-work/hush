@@ -149,7 +149,7 @@ func TestChatGPTRefusalsAreClassifiedByStatusAndCode(t *testing.T) {
 	}
 }
 
-func TestChatGPTRejectsAccountChangesAndFailedPersistence(t *testing.T) {
+func TestChatGPTRejectsAccountChangesAndKeepsAnUnsavedSuccessor(t *testing.T) {
 	for _, mode := range []string{"account", "persist"} {
 		t.Run(mode, func(t *testing.T) {
 			dir, key := t.TempDir(), newTestKey(t)
@@ -175,11 +175,15 @@ func TestChatGPTRejectsAccountChangesAndFailedPersistence(t *testing.T) {
 			}
 			raw, _ := json.Marshal(map[string]any{"access_token": chatGPTJWT(account), "refresh_token": "successor-secret", "expires_in": 3600})
 			m.httpClient = fakeDoer{status: 200, body: string(raw)}.client()
-			if _, err := m.Refresh(cfg.Name); err == nil {
-				t.Fatal("invalid successor published")
-			}
+			_, err := m.Refresh(cfg.Name)
 			got, _ := m.Lease(cfg.Name)
-			if got.AccessToken != seed.AccessToken || got.AccountID != "account_1" || m.lookup(cfg.Name).tokens.Load().refresh != seed.RefreshToken {
+			if mode == "persist" {
+				if err != nil || got.AccessToken != chatGPTJWT(account) || m.lookup(cfg.Name).tokens.Load().refresh != "successor-secret" {
+					t.Fatal("the only live tokens were thrown away")
+				}
+			} else if err == nil {
+				t.Fatal("invalid successor published")
+			} else if got.AccessToken != seed.AccessToken || got.AccountID != "account_1" || m.lookup(cfg.Name).tokens.Load().refresh != seed.RefreshToken {
 				t.Fatal("old tuple replaced")
 			}
 			if strings.Contains(logs.String(), "successor-secret") {

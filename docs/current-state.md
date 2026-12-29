@@ -43,7 +43,7 @@ Internal:
 | `internal/cli` | every cobra command, the command spec loader, shim dispatch |
 | `internal/agent` | the agent: socket loop, ops, TTL, socket activation, spawn |
 | `internal/credserve` | the minter: config, server, principal sockets, LoadCredential socket, consent grants, remote sign-in, `exec` kind, status, egress fence, state lock, drain |
-| `internal/oauth` | the credential manager: persist before publish, single flight, proactive refresh, relogin latch, leases, the compiled-in grants |
+| `internal/oauth` | the credential manager: persist before publish (a pair whose write failed is kept in memory and written again), single flight, proactive refresh, relogin latch, leases, the compiled-in grants |
 | `internal/daemon` | detached agent spawn with the identity over an inherited pipe, transient systemd scope |
 | `internal/unlock` | passphrase sources: `auto`, `passphrase`, `keyring`, `exec`, `file` |
 | `internal/identity`, `secrets`, `singleton`, `oskeyring`, `units`, `version` | identity holder with zeroing, per-value age encryption, flock single instance, OS keyring, the embedded user units, build version |

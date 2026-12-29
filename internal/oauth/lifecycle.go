@@ -41,6 +41,7 @@ func (m *Manager) Stop() error {
 	}
 	m.lifeMu.Unlock()
 	m.work.Wait()
+	m.saveSuccessorsLeft()
 	m.mu.Lock()
 	for _, st := range m.configs {
 		st.tokens.Store(nil)

@@ -164,6 +164,11 @@ type configState struct {
 	retryAfter time.Time
 	lastErr    error
 
+	unsaved  bool
+	retrying bool
+	spent    []string
+
+	ctx context.Context
 	// cancel stops the proactive refresh goroutine.
 	cancel context.CancelFunc
 }
@@ -194,6 +199,7 @@ type Manager struct {
 	clientSecretFiles map[string]string
 	advise            func(name string) string
 	loginMu           sync.Mutex
+	diskMu            sync.Mutex
 	logins            map[string]bool
 
 	ctx    context.Context
@@ -349,6 +355,8 @@ func (m *Manager) Register(cfg Config, tok Tokens) error {
 
 	state := newTokenState(tok, m.now())
 
+	m.diskMu.Lock()
+	defer m.diskMu.Unlock()
 	if err := m.saveFile(cfg, state); err != nil {
 		return err
 	}
@@ -444,6 +452,8 @@ func (m *Manager) Delete(name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
+	m.diskMu.Lock()
+	defer m.diskMu.Unlock()
 	m.mu.Lock()
 	st, ok := m.configs[name]
 	if ok {
@@ -487,7 +497,7 @@ func (m *Manager) installState(cfg Config, tok plaintextTokens) {
 	}
 
 	ctx, cancel := context.WithCancel(m.ctx)
-	st := &configState{cfg: cfg, cancel: cancel}
+	st := &configState{cfg: cfg, ctx: ctx, cancel: cancel}
 	st.tokens.Store(&tok)
 	m.configs[cfg.Name] = st
 	m.mu.Unlock()

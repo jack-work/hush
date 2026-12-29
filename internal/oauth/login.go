@@ -86,6 +86,8 @@ func (m *Manager) CompleteLogin(ctx context.Context, cfg Config, code, state, ve
 		return ErrOperationBusy
 	}
 	saved := newTokenState(tok, m.now())
+	m.diskMu.Lock()
+	defer m.diskMu.Unlock()
 	if err = m.saveFile(cfg, saved); err != nil {
 		m.uncertain()
 		return ErrDrainUncertain

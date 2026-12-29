@@ -411,8 +411,9 @@ func TestFirstSignInIsPickedUpWithoutARestart(t *testing.T) {
 	}
 }
 
-// Persist-before-use: a refreshed token whose write failed is not served.
-func TestUnpersistedRefreshIsNotServed(t *testing.T) {
+// The provider has replaced the old pair by then: the new one is the only one
+// that can be relied on, saved or not.
+func TestARefreshedTokenIsServedWhenItsWriteFails(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory")
 	}
@@ -427,11 +428,8 @@ func TestUnpersistedRefreshIsNotServed(t *testing.T) {
 	if r.ep.posts.Load() != 1 {
 		t.Fatal("no refresh was attempted")
 	}
-	if a.Token == "at-1" {
-		t.Fatal("a token the minter failed to persist was served")
-	}
-	if a.status != 200 || a.Token != "at-seed" {
-		t.Fatalf("the old token, still valid, should be served: %q", a.raw)
+	if a.status != 200 || a.Token != "at-1" {
+		t.Fatalf("got %d %q, want the refreshed token", a.status, a.raw)
 	}
 }
 

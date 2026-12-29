@@ -53,9 +53,14 @@ func (m *Manager) Adopt(name string) error {
 	if m.logins[name] {
 		return ErrOperationBusy
 	}
+	m.diskMu.Lock()
+	defer m.diskMu.Unlock()
 	cfg, tok, _, err := m.loadFile(m.filePath(name))
 	if err != nil {
 		return err
+	}
+	if st := m.lookup(name); st != nil && st.outdated(tok) {
+		return nil
 	}
 	tok, _ = m.loadWithoutTransientLatch(cfg, tok)
 	m.installState(cfg, tok)

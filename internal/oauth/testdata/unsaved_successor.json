@@ -1,0 +1,12 @@
+[
+  {"name": "the write fails, then succeeds", "steps": ["disk fails", "refresh A2", "get A2", "wait 1", "disk works", "wait 4", "file R2", "refresh A3", "file R3", "stop clean"], "presented": ["R1", "R2"], "writes": [0, 1, 5, 5]},
+  {"name": "a refresh before the write is tried again", "steps": ["disk fails", "refresh A2", "disk works", "refresh A3", "file R3", "wait 60", "file R3", "stop clean"], "presented": ["R1", "R2"], "writes": [0, 0]},
+  {"name": "the write never succeeds", "steps": ["disk fails", "refresh A2", "wait 700", "refresh A3", "get A3", "refresh A4", "file R1", "stop uncertain", "file R1"], "presented": ["R1", "R2", "R3"], "writes": [0, 1, 5, 21, 85, 341, 641, 700, 700, 700]},
+  {"name": "the write succeeds at the stop", "steps": ["disk fails", "refresh A2", "disk works", "stop clean", "file R2"], "presented": ["R1"], "writes": [0, 0]},
+  {"name": "a refusal does not bring back the replaced token from the file", "steps": ["disk fails", "refresh A2", "server refuses", "refresh fails", "get A2", "disk works", "wait 1", "refresh fails", "stop uncertain", "file R2"], "presented": ["R1", "R2", "R2"], "writes": [0, 0, 1, 1]},
+  {"name": "adopting the file does not bring back the replaced token", "steps": ["disk fails", "refresh A2", "adopt", "get A2", "refresh A3", "disk works", "wait 1", "file R3", "stop clean"], "presented": ["R1", "R2"], "writes": [0, 0, 1]},
+  {"name": "a new sign-in in the file is taken, not overwritten", "steps": ["disk fails", "refresh A2", "disk works", "file becomes R9", "wait 1", "get A9", "file R9", "refresh A10", "stop clean"], "presented": ["R1", "R9"], "writes": [0, 1]},
+  {"name": "a deleted credential does not come back", "steps": ["disk fails", "refresh A2", "disk works", "delete", "wait 60", "no file", "stop clean"], "presented": ["R1"], "writes": [0]},
+  {"name": "a new sign-in through hush is not overwritten", "steps": ["disk fails", "refresh A2", "disk works", "register R9", "wait 60", "file R9", "get A9", "stop clean"], "presented": ["R1"], "writes": [0, 0]},
+  {"name": "renamed but not synced counts as unsaved", "steps": ["sync fails", "refresh A2", "disk fails", "refresh A3", "server refuses", "refresh fails", "get A3", "stop uncertain"], "presented": ["R1", "R2", "R3"], "writes": [0, 0, 0, 0]}
+]

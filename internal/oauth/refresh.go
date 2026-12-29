@@ -147,12 +147,8 @@ func (m *Manager) refreshState(st *configState, join bool) (string, error) {
 	}
 	if err == nil {
 		newTok := newTokenState(tok, m.now())
-		// Persist first; only update memory if the write succeeded so a
-		// crash mid-refresh can't lose the new refresh token.
-		if perr := m.saveFile(st.cfg, newTok); perr != nil {
+		if !m.keepSuccessor(st, cur, newTok) && m.closing() {
 			err = ErrDrainUncertain
-		} else {
-			st.tokens.Store(&newTok)
 		}
 	}
 
@@ -255,10 +251,16 @@ func (m *Manager) latchRelogin(st *configState, cur *plaintextTokens, cause erro
 	status, code := refusalOf(cause)
 	next.reloginStatus = storedStatus(status)
 	next.reloginCode = storedCode(code, tokenSecrets(cur)...)
-	if err := m.saveFile(st.cfg, next); err != nil {
+	m.diskMu.Lock()
+	err := m.saveFile(st.cfg, next)
+	if err == nil {
+		st.tokens.Store(&next)
+		st.saved()
+	}
+	m.diskMu.Unlock()
+	if err != nil {
 		return ErrDrainUncertain
 	}
-	st.tokens.Store(&next)
 	m.logger.Printf("oauth: %s grant rejected; refusing further refreshes until a new sign-in: %s", st.cfg.Name, m.reloginAdvice(st.cfg))
 	return m.reloginError(st.cfg, reason)
 }
@@ -297,16 +299,22 @@ func currentRefresh(p *plaintextTokens) string {
 }
 
 // newerOnDisk loads the persisted tokens for st and reports whether they
-// differ from the in-memory ones. A difference means another process
+// differ from the in-memory ones and are not a pair st has already replaced. A difference means another process
 // refreshed successfully after we loaded ours, so its rotated tokens
 // supersede our rejected ones.
 func (m *Manager) newerOnDisk(st *configState) (plaintextTokens, bool) {
+	m.diskMu.Lock()
+	defer m.diskMu.Unlock()
+	return m.newerOnDiskLocked(st)
+}
+
+func (m *Manager) newerOnDiskLocked(st *configState) (plaintextTokens, bool) {
 	_, tok, _, err := m.loadFile(m.filePath(st.cfg.Name))
 	if err != nil {
 		return plaintextTokens{}, false
 	}
 	cur := st.tokens.Load()
-	if cur != nil && tok.access == cur.access && tok.refresh == cur.refresh {
+	if cur != nil && tok.access == cur.access && tok.refresh == cur.refresh || st.outdated(tok) {
 		return plaintextTokens{}, false
 	}
 	return tok, true

@@ -103,7 +103,7 @@ func (m *Manager) loadFile(path string) (Config, plaintextTokens, bool, error) {
 // saveFile writes an OAuth config and its (plaintext) tokens to disk
 // atomically (temp file + rename).
 func (m *Manager) saveFile(cfg Config, tok plaintextTokens) error {
-	return m.writeFile(cfg, tok, 0600)
+	return m.orUncertain(m.writeFile(cfg, tok, 0600))
 }
 
 func (m *Manager) saveFileKeepingMode(cfg Config, tok plaintextTokens) error {
@@ -111,15 +111,17 @@ func (m *Manager) saveFileKeepingMode(cfg Config, tok plaintextTokens) error {
 	if fi, err := os.Stat(m.filePath(cfg.Name)); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	return m.writeFile(cfg, tok, mode)
+	return m.orUncertain(m.writeFile(cfg, tok, mode))
 }
 
-func (m *Manager) writeFile(cfg Config, tok plaintextTokens, mode os.FileMode) (err error) {
-	defer func() {
-		if err != nil {
-			m.uncertain()
-		}
-	}()
+func (m *Manager) orUncertain(err error) error {
+	if err != nil {
+		m.uncertain()
+	}
+	return err
+}
+
+func (m *Manager) writeFile(cfg Config, tok plaintextTokens, mode os.FileMode) error {
 	encAccess, err := secrets.EncryptValue(tok.access, m.recipient)
 	if err != nil {
 		return fmt.Errorf("encrypt access_token: %w", err)

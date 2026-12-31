@@ -49,8 +49,13 @@ func TestSpawnedAgentIsNotReapedBeforeItsScopeMove(t *testing.T) {
 		moved <- err
 		return nil
 	}
-	_, _ = Spawn("/bin/true", nil, nil, bytes.NewReader([]byte("id")), Options{Instance: "test"})
-	if err := <-moved; err != nil {
-		t.Fatalf("the agent was reaped before its scope move: %v", err)
+	_, spawned := Spawn("/bin/sh", []string{"-c", "exit 0"}, nil, bytes.NewReader([]byte("id")), Options{Instance: "test"})
+	select {
+	case err := <-moved:
+		if err != nil {
+			t.Fatalf("the agent was reaped before its scope move: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the agent was never moved into a scope, Spawn said: %v", spawned)
 	}
 }

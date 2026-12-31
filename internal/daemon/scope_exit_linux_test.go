@@ -26,14 +26,14 @@ func TestAnAgentThatExitsAtOnceDoesNotHoldTheSpawnForTheScopeWait(t *testing.T) 
 	socket := filepath.Join(dir, "private")
 	answeringManager(t, socket)
 
-	agent := exec.Command("/bin/true")
+	agent := exec.Command("/bin/sh", "-c", "exit 0")
 	if err := agent.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { agent.Wait() })
 	for deadline := time.Now().Add(5 * time.Second); !exited(agent.Process.Pid); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("/bin/true did not exit")
+			t.Fatal("the agent did not exit")
 		}
 	}
 	start := time.Now()

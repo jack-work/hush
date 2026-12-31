@@ -93,3 +93,24 @@ Path: `$HUSH_WORKLOAD_SOCKET`, else `/run/hush/workload.sock` (system hush), els
 - The private key never leaves the caller: it sends a CSR, hush ignores everything in it but the public key and fills in the identity it attested.
 - `renew_after` is two thirds into the lifetime. A client renews then, and on any `403`.
 - Errors: `{"error": "<code>", "reason": "<text>"}` with `400 bad_request`, `403 unattested` (the caller could not be tied to an identity), `403 not_granted`, `503 unavailable` (no intermediate, or it expired). Clients fail closed on every error.
+
+## 5. A CA that already exists (added after v0.26.3)
+
+Sections 1 to 4 stand as they are. This section says what a troupe may use in place of hush's own root. How to do it with openssl, step and Vault: [existing-ca.md](existing-ca.md).
+
+```
+root (the site's)                 any CA certificate, one or more in the bundle
+└── CAs between (the site's)      none, one or several
+    └── node intermediate         made by the site's CA from the node's request
+        └── leaves                as in section 2
+```
+
+- **Keys** of the roots and of every CA below them: Ed25519, ECDSA P-256 or P-384, RSA of 2048 to 8192 bits. Leaves and JWT keys stay as in sections 2 and 3.
+- **The node's intermediate** carries: CA, path length 0, key usage certificate signing, exactly one permitted URI domain, which is the trust domain, and exactly one subject `serialNumber`, which is the node's name. An extended key usage, if there is one, holds server and client authentication. The rest of the subject is the CA's.
+- **The verifier** takes a path of three certificates or more. The node is read from the certificate that signed the leaf and from no other, and that certificate must have the shape above: a CA of the site without it speaks for no node, whatever else it may sign, and a node's intermediate signs no CA.
+- **The chain** of `POST /v1/x509-svid` is the leaf, the node's intermediate, then the CAs between. With hush's own root it is the two certificates of section 4. A client sends all of it to its peer.
+- **The bundle** may carry several roots. An RSA root is `{"use": "x509-svid", "kty": "RSA", "n", "e", "x5c"}`, a P-384 one `"kty": "EC", "crv": "P-384"`. An authority need not be self-signed: a CA of the site that signs only hush nodes is the best one to trust.
+- **`expires_at`** is never later than the end of the node's intermediate, of a CA between, or of the root.
+- **`spiffe_sequence`** is the time at which hush read its certificates, in milliseconds. A client fetches the bundle again at least every `spiffe_refresh_hint` seconds, which is 300.
+
+A hush of v0.26.3 or older refuses a chain of more than three, and a whole bundle that has an RSA or P-384 root in it. Every machine that verifies needs the newer hush before the first such root or chain is used. A client that has seen a sequence of the newer hush refuses the bundle of an older one until it starts again.

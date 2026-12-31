@@ -69,6 +69,7 @@ A first argument that is not a built-in is a command name
 | `hush install-units [--print] [--no-enable]` | write `hush-agent.socket` and `hush-agent.service` for the user |
 | `hush cred serve`, `hush cred login <name> [--replace]` | the minter, and a terminal sign-in with the minter stopped |
 | `hush ca keygen\|root\|intermediate` | a key, the root certificate, a node's intermediate |
+| `hush ca csr\|check` | a node's request to a CA that exists, and a check of what it signed ([existing-ca.md](existing-ca.md)) |
 | `hush workload serve\|jwt\|x509` | the workload socket, and a process asking it for an SVID |
 
 `hush cred serve` and `hush cred login` default `--config` and `--state-dir` to

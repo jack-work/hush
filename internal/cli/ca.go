@@ -27,8 +27,11 @@ import (
 	"github.com/jack-work/hush/bundle"
 	"github.com/jack-work/hush/ca"
 	"github.com/jack-work/hush/internal/agent"
+	"github.com/jack-work/hush/svid"
 	"github.com/jack-work/hush/workload"
 )
+
+const bundleRefresh = 5 * time.Minute
 
 var caCmd = &cobra.Command{
 	Use:   "ca",
@@ -60,6 +63,24 @@ var caIntermediateCmd = &cobra.Command{
 	RunE:  runCAIntermediate,
 }
 
+var caCSRCmd = &cobra.Command{
+	Use:   "csr <trust-domain> <node>",
+	Short: "Print the request with which another CA signs a node's intermediate",
+	Long: `The request asks for everything the certificate must carry; a CA that sets the
+fields itself finds them on stderr. docs/existing-ca.md has the way for openssl,
+step and Vault. The CA has to know that this machine is that node: the name in
+the certificate is the node hush will speak for.`,
+	Args: cobra.ExactArgs(2),
+	RunE: runCACSR,
+}
+
+var caCheckCmd = &cobra.Command{
+	Use:   "check <trust-domain> <node>",
+	Short: "Say whether a node's intermediate and what stands above it will do, and what is missing",
+	Args:  cobra.ExactArgs(2),
+	RunE:  runCACheck,
+}
+
 var workloadCmd = &cobra.Command{
 	Use:               "workload",
 	Short:             "The workload socket: SVIDs for attested local processes",
@@ -89,16 +110,22 @@ var workloadX509Cmd = &cobra.Command{
 
 func init() {
 	caKeygenCmd.Flags().Bool("jwt", false, "an ECDSA P-256 key for JWT-SVIDs instead of Ed25519")
+	caKeygenCmd.Flags().String("alg", "ed25519", "ed25519, p256 or p384, for a CA that signs no Ed25519 keys")
+	caKeygenCmd.MarkFlagsMutuallyExclusive("jwt", "alg")
+	caCSRCmd.Flags().String("key", "", "the node's private key, PEM, from ca keygen (required)")
+	caCheckCmd.Flags().String("root-cert", "", "the root certificates, PEM, one or more (required)")
+	caCheckCmd.Flags().String("intermediate-cert", "", "the node's intermediate, PEM, then the CAs between it and the root (required)")
+	caCheckCmd.Flags().String("intermediate-key", "", "its private key PEM: also issue a throwaway certificate and verify it")
 	caIntermediateCmd.Flags().String("public-key", "", "the node's public key, PEM (required)")
 	caIntermediateCmd.Flags().Duration("ttl", ca.IntermediateTTL, "lifetime")
-	caCmd.AddCommand(caKeygenCmd, caRootCmd, caIntermediateCmd)
+	caCmd.AddCommand(caKeygenCmd, caRootCmd, caIntermediateCmd, caCSRCmd, caCheckCmd)
 	rootCmd.AddCommand(caCmd)
 
 	f := workloadServeCmd.Flags()
 	f.String("trust-domain", "", "the troupe (required)")
 	f.String("node", "", "this node's name (required)")
-	f.String("root-cert", "", "root certificate PEM (required)")
-	f.String("intermediate-cert", "", "this node's intermediate PEM (required)")
+	f.String("root-cert", "", "root certificate PEM, one or more (required)")
+	f.String("intermediate-cert", "", "this node's intermediate PEM, then any CAs between it and the root (required)")
 	f.String("intermediate-key", "", "its private key PEM, e.g. under $CREDENTIALS_DIRECTORY (required)")
 	f.String("jwt-key", "", "ECDSA P-256 key PEM for JWT-SVIDs (none: JWT-SVIDs are refused)")
 	f.String("socket", "", "bind this path when not socket-activated")
@@ -116,10 +143,16 @@ func runCAKeygen(cmd *cobra.Command, args []string) error {
 	jwt, _ := cmd.Flags().GetBool("jwt")
 	var key crypto.Signer
 	var err error
-	if jwt {
+	alg, _ := cmd.Flags().GetString("alg")
+	switch {
+	case jwt || alg == "p256":
 		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	} else {
+	case alg == "p384":
+		key, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	case alg == "ed25519":
 		_, key, err = ed25519.GenerateKey(rand.Reader)
+	default:
+		return fmt.Errorf("--alg %q: want ed25519, p256 or p384", alg)
 	}
 	if err != nil {
 		return err
@@ -211,12 +244,26 @@ func readPublicKey(path string) (crypto.PublicKey, error) {
 	return x509.ParsePKIXPublicKey(der)
 }
 
-func readCert(path string) (*x509.Certificate, error) {
-	der, err := readPEM(path, "CERTIFICATE")
+func readCerts(path string) ([]*x509.Certificate, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return x509.ParseCertificate(der)
+	var out []*x509.Certificate
+	for block, rest := pem.Decode(raw); block != nil; block, rest = pem.Decode(rest) {
+		if block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("%s: want PEM CERTIFICATE blocks alone, got %s", path, block.Type)
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%s: certificate %d: %w", path, len(out)+1, err)
+		}
+		out = append(out, c)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s: want a PEM CERTIFICATE", path)
+	}
+	return out, nil
 }
 
 func readKey(path string) (crypto.Signer, error) {
@@ -247,34 +294,61 @@ func required(cmd *cobra.Command, names ...string) (map[string]string, error) {
 	return out, nil
 }
 
+func loadIntermediate(td, node, rootPath, certPath, keyPath string, now time.Time) (workload.Authority, error) {
+	roots, err := readCerts(rootPath)
+	if err != nil {
+		return workload.Authority{}, err
+	}
+	chain, err := readCerts(certPath)
+	if err != nil {
+		return workload.Authority{}, err
+	}
+	key, err := readKey(keyPath)
+	if err != nil {
+		return workload.Authority{}, err
+	}
+	if pub, ok := key.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(chain[0].PublicKey) {
+		return workload.Authority{}, errors.New("the intermediate key does not match its certificate")
+	}
+	a := workload.Authority{Bundle: &bundle.Bundle{TrustDomain: td, Sequence: uint64(now.UnixMilli()), RefreshHint: bundleRefresh, X509Authorities: roots, JWTAuthorities: map[string]crypto.PublicKey{}}}
+	path, err := ca.CheckNodeChain(td, node, chain, roots, now)
+	if err != nil {
+		return a, err
+	}
+	a.Intermediate, a.IntermediateCert, a.Above, a.Until = key, chain[0], chain[1:], ca.PathEnd(path)
+	return a, tryAuthority(a, td, node, now)
+}
+
+func tryAuthority(a workload.Authority, td, node string, now time.Time) error {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	leaf, err := ca.IssueNode(a.Intermediate, a.IntermediateCert, td, node, pub, now, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := svid.VerifyX509(append([]*x509.Certificate{leaf, a.IntermediateCert}, a.Above...), a.Bundle, now); err != nil {
+		return fmt.Errorf("what this intermediate signs does not verify: %w", err)
+	}
+	return nil
+}
+
+func serveFlags(cmd *cobra.Command) (map[string]string, error) {
+	return required(cmd, "trust-domain", "node", "root-cert", "intermediate-cert", "intermediate-key")
+}
+
 func loadAuthority(cmd *cobra.Command) (workload.Authority, string, string, error) {
-	v, err := required(cmd, "trust-domain", "node", "root-cert", "intermediate-cert", "intermediate-key")
+	v, err := serveFlags(cmd)
 	if err != nil {
 		return workload.Authority{}, "", "", err
 	}
-	rc, err := readCert(v["root-cert"])
-	if err != nil {
+	a, err := loadIntermediate(v["trust-domain"], v["node"], v["root-cert"], v["intermediate-cert"], v["intermediate-key"], time.Now())
+	if errors.Is(err, ca.ErrIssuerExpired) {
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("no X.509-SVIDs until a new intermediate is loaded", "reason", err.Error())
+	} else if err != nil {
 		return workload.Authority{}, "", "", err
 	}
-	ic, err := readCert(v["intermediate-cert"])
-	if err != nil {
-		return workload.Authority{}, "", "", err
-	}
-	ik, err := readKey(v["intermediate-key"])
-	if err != nil {
-		return workload.Authority{}, "", "", err
-	}
-	if pub, ok := ik.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(ic.PublicKey) {
-		return workload.Authority{}, "", "", errors.New("the intermediate key does not match its certificate")
-	}
-	if err := ic.CheckSignatureFrom(rc); err != nil {
-		return workload.Authority{}, "", "", fmt.Errorf("the intermediate is not signed by the root: %w", err)
-	}
-	if got := ca.IntermediateNode(ic); got != v["node"] {
-		return workload.Authority{}, "", "", fmt.Errorf("the intermediate is node %q's, not %q's", got, v["node"])
-	}
-	a := workload.Authority{Intermediate: ik, IntermediateCert: ic,
-		Bundle: &bundle.Bundle{TrustDomain: v["trust-domain"], Sequence: 1, X509Authorities: []*x509.Certificate{rc}, JWTAuthorities: map[string]crypto.PublicKey{}}}
 	if p, _ := cmd.Flags().GetString("jwt-key"); p != "" {
 		k, err := readKey(p)
 		if err != nil {
@@ -294,7 +368,95 @@ func loadAuthority(cmd *cobra.Command) (workload.Authority, string, string, erro
 	return a, v["trust-domain"], v["node"], nil
 }
 
+func reloadAuthority(cmd *cobra.Command, old workload.Authority) (workload.Authority, error) {
+	v, err := serveFlags(cmd)
+	if err != nil {
+		return old, err
+	}
+	a, err := loadIntermediate(v["trust-domain"], v["node"], v["root-cert"], v["intermediate-cert"], v["intermediate-key"], time.Now())
+	if err != nil {
+		return old, err
+	}
+	a.JWTKey, a.JWTKeyID = old.JWTKey, old.JWTKeyID
+	a.Bundle.JWTAuthorities = old.Bundle.JWTAuthorities
+	a.Bundle.Sequence = max(a.Bundle.Sequence, old.Bundle.Sequence+1)
+	return a, nil
+}
+
+func reloadOnHangup(ctx context.Context, cmd *cobra.Command, srv *workload.Server, auth workload.Authority, hangup <-chan os.Signal) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hangup:
+		}
+		next, err := reloadAuthority(cmd, auth)
+		if err != nil {
+			srv.Log.Error("reload refused, the intermediate and roots stay as they were", "reason", err.Error())
+			continue
+		}
+		auth = next
+		srv.SetAuthority(auth)
+		srv.Log.Info("reloaded", "intermediate_expires", auth.Until, "roots", len(auth.Bundle.X509Authorities), "bundle_sequence", auth.Bundle.Sequence)
+	}
+}
+
+func runCACSR(cmd *cobra.Command, args []string) error {
+	v, err := required(cmd, "key")
+	if err != nil {
+		return err
+	}
+	key, err := readKey(v["key"])
+	if err != nil {
+		return err
+	}
+	csr, err := ca.NodeRequest(args[0], args[1], key)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), `The certificate must carry:
+  subject           serialNumber=%s, once (the common name is free)
+  basicConstraints  critical, CA:TRUE, pathlen:0
+  keyUsage          critical, keyCertSign, cRLSign
+  nameConstraints   critical, permitted;URI:%s, and no other URI
+  extendedKeyUsage  none, or serverAuth and clientAuth
+Each CA above it needs a path length that leaves room for it.
+`, args[1], args[0])
+	return pem.Encode(cmd.OutOrStdout(), &pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr.Raw})
+}
+
+func runCACheck(cmd *cobra.Command, args []string) error {
+	v, err := required(cmd, "root-cert", "intermediate-cert")
+	if err != nil {
+		return err
+	}
+	roots, err := readCerts(v["root-cert"])
+	if err != nil {
+		return err
+	}
+	chain, err := readCerts(v["intermediate-cert"])
+	if err != nil {
+		return err
+	}
+	path, err := ca.CheckNodeChain(args[0], args[1], chain, roots, time.Now())
+	if err != nil {
+		return err
+	}
+	if key, _ := cmd.Flags().GetString("intermediate-key"); key != "" {
+		if _, err := loadIntermediate(args[0], args[1], v["root-cert"], v["intermediate-cert"], key, time.Now()); err != nil {
+			return err
+		}
+	}
+	for _, c := range path {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s until %s\n", c.Subject, c.NotAfter.Format(time.RFC3339))
+	}
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "good for node %s of %s until %s\n", args[1], args[0], ca.PathEnd(path).Format(time.RFC3339))
+	return err
+}
+
 func runWorkloadServe(cmd *cobra.Command, _ []string) error {
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
 	auth, td, node, err := loadAuthority(cmd)
 	if err != nil {
 		return err
@@ -327,7 +489,8 @@ func runWorkloadServe(cmd *cobra.Command, _ []string) error {
 	srv.Log = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	srv.Log.Info("workload socket serving", "trust_domain", td, "node", node, "intermediate_expires", auth.IntermediateCert.NotAfter)
+	srv.Log.Info("workload socket serving", "trust_domain", td, "node", node, "intermediate_expires", auth.Until)
+	go reloadOnHangup(ctx, cmd, srv, auth, hangup)
 	return srv.Serve(ctx, ln)
 }
 

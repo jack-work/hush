@@ -23,6 +23,8 @@ import (
 type Authority struct {
 	Intermediate     crypto.Signer
 	IntermediateCert *x509.Certificate
+	Above            []*x509.Certificate
+	Until            time.Time
 	JWTKey           *ecdsa.PrivateKey
 	JWTKeyID         string
 	Bundle           *bundle.Bundle
@@ -156,7 +158,11 @@ func (s *Server) x509(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	leaf, err := ca.IssueX509SVID(a.Intermediate, a.IntermediateCert, id, csr.PublicKey, now, 0)
+	until := a.Until
+	if until.IsZero() {
+		until = a.IntermediateCert.NotAfter
+	}
+	leaf, err := ca.IssueX509SVIDUntil(a.Intermediate, a.IntermediateCert, until, id, csr.PublicKey, now, 0)
 	if errors.Is(err, ca.ErrIssuerExpired) {
 		fail(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
@@ -172,6 +178,9 @@ func (s *Server) x509(w http.ResponseWriter, r *http.Request) {
 	s.Log.Info("x509-svid issued", "spiffe_id", id.String(), "serial", leaf.SerialNumber.Text(16), "expires", leaf.NotAfter)
 	chain := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})
 	chain = append(chain, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.IntermediateCert.Raw})...)
+	for _, c := range a.Above {
+		chain = append(chain, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})...)
+	}
 	life := leaf.NotAfter.Sub(now)
 	reply(w, X509Response{SPIFFEID: id.String(), Chain: string(chain), ExpiresAt: leaf.NotAfter, RenewAfter: now.Add(life * 2 / 3)})
 }

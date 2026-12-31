@@ -27,12 +27,12 @@ in
 
     rootCert = mkOption {
       type = types.path;
-      description = "The troupe root certificate (public).";
+      description = "The root certificates (public), one or more in a file. A path given as a string is read again on reload.";
     };
 
     intermediateCert = mkOption {
       type = types.path;
-      description = "This node's intermediate certificate (public).";
+      description = "This node's intermediate certificate (public), then any CAs between it and the root (docs/existing-ca.md). A path given as a string is read again on reload.";
     };
 
     intermediateKey = mkOption {
@@ -123,6 +123,8 @@ in
         ] ++ lib.optionals (cfg.jwtKey != null) [ "--jwt-key" "%d/jwt" ]
           ++ [ "--policy" cfg.policy ]
           ++ lib.optionals (cfg.sandboxes != null) [ "--machines" "${pkgs.writeText "hush-sandboxes.json" (builtins.toJSON cfg.sandboxes)}" ]);
+        ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+        RefreshOnReload = "credentials";
         LoadCredential = [ "intermediate:${cfg.intermediateKey}" ]
           ++ lib.optional (cfg.jwtKey != null) "jwt:${cfg.jwtKey}";
         DynamicUser = true;

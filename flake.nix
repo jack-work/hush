@@ -139,6 +139,7 @@
         cred-rename-vm = import ./nix/cred-rename-test.nix { inherit pkgs self; };
         cred-github-app-vm = import ./nix/cred-github-app-test.nix { inherit pkgs self; };
         workload-vm = import ./nix/workload-test.nix { inherit pkgs self; };
+        workload-existing-ca-vm = import ./nix/workload-existing-ca-test.nix { inherit pkgs self; };
         workload-machines-vm = import ./nix/workload-machine-test.nix { inherit pkgs self; };
         # The workload package's unit tests (the hush package's own checkPhase covers only subPackages "."), run on a
         # build node, never on the operator's box.
@@ -148,6 +149,18 @@
           checkPhase = ''
             runHook preCheck
             go test ./workload/
+            runHook postCheck
+          '';
+        });
+        existing-ca = self.packages.x86_64-linux.hush.overrideAttrs (old: {
+          pname = "hush-existing-ca";
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.openssl pkgs.step-cli pkgs.step-ca ];
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            export HOME=$TMPDIR EXISTING_CA_TOOLS=1
+            go test ./bundle/ ./ca/ ./svid/
+            go test ./e2e/ -run 'OpenSSL|Step|Gap|Expired'
             runHook postCheck
           '';
         });

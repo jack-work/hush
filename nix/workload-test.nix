@@ -66,6 +66,20 @@ pkgs.testers.runNixOSTest {
         assert "spiffe://example/node/alpha/uid/1000" in out, out
         alpha.succeed("su - user1 -c '${hush} workload jwt --trust-domain example alpha' | grep -E '^ey'")
 
+    with subtest("(ii-b) a unit gets its own token by the credential path, and the bundle verifies it elsewhere"):
+        import base64, json
+        def cred(how):
+            out = json.loads(alpha.succeed(how + "${pkgs.curl}/bin/curl -sf --unix-socket /run/hush/workload.sock http://hush/cred/gateway"))
+            body = out["token"].split(".")[1]
+            head = out["token"].split(".")[0]
+            read = lambda x: json.loads(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))
+            return out, read(head), read(body)
+        out, head, body = cred("systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes --unit=asker ")
+        assert body["sub"] == "spiffe://example/node/alpha/unit/asker.service" and body["aud"] == ["gateway"] and body["exp"] == out["expires_at"], body
+        assert cred("runuser -u user1 -- ")[2]["sub"] == "spiffe://example/node/alpha/uid/1000"
+        bundle = json.loads(alpha.succeed("${hush} workload bundle --trust-domain example"))
+        assert head["kid"] in [k.get("kid") for k in bundle["keys"]] and '"d"' not in json.dumps(bundle), bundle
+
     with subtest("(iii) the issuer runs with no network, no capabilities, its own uid"):
         pid = alpha.succeed("systemctl show -p MainPID --value hush-workload").strip()
         assert pid != "0", "hush-workload is not running"

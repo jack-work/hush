@@ -63,6 +63,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	mux.HandleFunc("POST /v1/x509-svid", s.x509)
 	mux.HandleFunc("POST /v1/jwt-svid", s.jwt)
 	mux.HandleFunc("GET /v1/bundle", s.bundle)
+	mux.HandleFunc("GET /cred/{audience}", s.cred)
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -189,6 +190,12 @@ type JWTRequest struct {
 	Audience []string `json:"audience"`
 }
 
+type CredResponse struct {
+	Name      string `json:"name"`
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
 type JWTResponse struct {
 	SPIFFEID  string    `json:"spiffe_id"`
 	Token     string    `json:"token"`
@@ -205,18 +212,39 @@ func (s *Server) jwt(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	if tok, exp, ok := s.issueJWT(w, id, req.Audience); ok {
+		reply(w, JWTResponse{SPIFFEID: id.String(), Token: tok, ExpiresAt: exp})
+	}
+}
+
+func (s *Server) cred(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.identify(w, r)
+	if !ok {
+		return
+	}
+	if r.URL.RawQuery != "" {
+		fail(w, http.StatusBadRequest, "bad_request", "/cred/<audience> takes no query")
+		return
+	}
+	audience := r.PathValue("audience")
+	if tok, exp, ok := s.issueJWT(w, id, []string{audience}); ok {
+		reply(w, CredResponse{Name: audience, Token: tok, ExpiresAt: exp.Unix()})
+	}
+}
+
+func (s *Server) issueJWT(w http.ResponseWriter, id spiffeid.ID, audience []string) (string, time.Time, bool) {
 	a := s.authority()
 	if a.JWTKey == nil {
 		fail(w, http.StatusServiceUnavailable, "unavailable", "no jwt key")
-		return
+		return "", time.Time{}, false
 	}
-	tok, exp, err := ca.IssueJWTSVID(a.JWTKey, a.JWTKeyID, id, req.Audience, s.Now(), 0)
+	tok, exp, err := ca.IssueJWTSVID(a.JWTKey, a.JWTKeyID, id, audience, s.Now(), 0)
 	if err != nil {
 		fail(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
+		return "", time.Time{}, false
 	}
-	s.Log.Info("jwt-svid issued", "spiffe_id", id.String(), "audience", fmt.Sprint(req.Audience), "expires", exp)
-	reply(w, JWTResponse{SPIFFEID: id.String(), Token: tok, ExpiresAt: exp})
+	s.Log.Info("jwt-svid issued", "spiffe_id", id.String(), "audience", fmt.Sprint(audience), "expires", exp)
+	return tok, exp, true
 }
 
 func (s *Server) bundle(w http.ResponseWriter, r *http.Request) {

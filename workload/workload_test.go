@@ -217,6 +217,72 @@ func TestTheSocketRefuses(t *testing.T) {
 	}
 }
 
+func get(t *testing.T, sock, path string) (int, map[string]any) {
+	t.Helper()
+	c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
+	resp, err := c.Get("http://hush" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestTheCredentialPathGivesTheCallerItsOwnToken(t *testing.T) {
+	auth := authority(t, "alpha", time.Now())
+	f := serve(t, fixed(unitPeer), workload.NodePolicy("example", "alpha"), auth)
+	for path, audience := range map[string]string{
+		"/cred/gateway":                       "gateway",
+		"/cred/https:%2F%2Fgate.example%2Fv1": "https://gate.example/v1",
+	} {
+		status, out := get(t, f.socket, path)
+		if status != http.StatusOK || out["name"] != audience {
+			t.Fatalf("%s: %d %v", path, status, out)
+		}
+		got, err := svid.VerifyJWT(out["token"].(string), auth.Bundle, audience, time.Now())
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if got.ID.String() != "spiffe://example/node/alpha/unit/figaro.service" || len(got.Audience) != 1 {
+			t.Fatalf("%s: %+v", path, got)
+		}
+		if left := time.Until(got.Expiry); int64(out["expires_at"].(float64)) != got.Expiry.Unix() || left < 4*time.Minute || left > 5*time.Minute {
+			t.Fatalf("%s: expires_at %v, the token says %s", path, out["expires_at"], got.Expiry)
+		}
+		if _, err := svid.VerifyJWT(out["token"].(string), auth.Bundle, "another", time.Now()); err == nil {
+			t.Fatalf("%s: the token holds for another audience", path)
+		}
+	}
+}
+
+func TestTheCredentialPathRefuses(t *testing.T) {
+	good := authority(t, "alpha", time.Now())
+	alpha := workload.NodePolicy("example", "alpha")
+	unattested := func(net.Conn) (workload.Peer, error) { return workload.Peer{}, workload.ErrUnattested }
+	for name, c := range map[string]struct {
+		attest workload.Attestor
+		auth   workload.Authority
+		path   string
+		status int
+		code   any
+	}{
+		"an unattested caller":    {unattested, good, "/cred/gateway", 403, "unattested"},
+		"no key":                  {fixed(unitPeer), workload.Authority{}, "/cred/gateway", 503, "unavailable"},
+		"an identity in a query":  {fixed(unitPeer), good, "/cred/gateway?id=spiffe://example/node/alpha/unit/root.service", 400, "bad_request"},
+		"no audience":             {fixed(unitPeer), good, "/cred/", 404, nil},
+		"more than one, by slash": {fixed(unitPeer), good, "/cred/a/b", 404, nil},
+	} {
+		status, out := get(t, serve(t, c.attest, alpha, c.auth).socket, c.path)
+		if status != c.status || out["error"] != c.code || out["token"] != nil {
+			t.Errorf("%s: %d %v, want %d %v", name, status, out, c.status, c.code)
+		}
+	}
+}
+
 func TestTheClientRefusesAnOlderBundle(t *testing.T) {
 	a := authority(t, "alpha", time.Now())
 	a.Bundle.Sequence = 5

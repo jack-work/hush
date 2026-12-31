@@ -71,7 +71,7 @@ A first argument that is not a built-in is a command name
 | `hush cred serve`, `hush cred login <name> [--replace]` | the minter, and a terminal sign-in with the minter stopped |
 | `hush ca keygen\|root\|intermediate` | a key, the root certificate, a node's intermediate |
 | `hush ca csr\|check` | a node's request to a CA that exists, and a check of what it signed ([existing-ca.md](existing-ca.md)) |
-| `hush workload serve\|jwt\|x509` | the workload socket, and a process asking it for an SVID |
+| `hush workload serve\|jwt\|x509\|bundle` | the workload socket, and a process asking it for an SVID or the trust bundle |
 | `hush workload accept\|dial` | the two ends of a mutual TLS way between machines (`docs/mutual-tls.md`) |
 
 `hush cred serve` and `hush cred login` default `--config` and `--state-dir` to
@@ -121,7 +121,7 @@ membership grants nothing. Paths below are the module's.
 | `/run/hush/admin.sock` | `hush-admin.socket` | the `hush` uid only | `GET /status`, sign-in, `POST /refresh/<name>`, `GET /cred/<name>` |
 | `/run/hush/<principal>.sock` | `hush-<principal>.socket` | the principal's `users` | `GET /cred/<name>` for its `credentials`, plus sign-in or refresh if its `login` or `refresh` is set; ungranted is 403 `not_granted`, checked before existence |
 | `/run/hush/systemd.sock` | `hush-loadcredential.socket` | systemd (peer uid 0), for units in `unitGrants` (default none, and then no socket) | raw token bytes for `LoadCredential=`, no HTTP |
-| `/run/hush/workload.sock` | `hush-workload.socket` | anyone (mode 0666): identity comes from attestation | `POST /v1/x509-svid`, `POST /v1/jwt-svid`, `GET /v1/bundle` |
+| `/run/hush/workload.sock` | `hush-workload.socket` | anyone (mode 0666): identity comes from attestation | `POST /v1/x509-svid`, `POST /v1/jwt-svid`, `GET /v1/bundle`, `GET /cred/<audience>` |
 
 Socket files are `0600 hush:hush` plus one `u:<user>:rw` ACL per listed user,
 set in `ExecStartPost` (`nix/cred-module.nix`). Reserved principal names:

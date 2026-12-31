@@ -114,3 +114,15 @@ root (the site's)                 any CA certificate, one or more in the bundle
 - **`spiffe_sequence`** is the time at which hush read its certificates, in milliseconds. A client fetches the bundle again at least every `spiffe_refresh_hint` seconds, which is 300.
 
 A hush of v0.26.3 or older refuses a chain of more than three, and a whole bundle that has an RSA or P-384 root in it. Every machine that verifies needs the newer hush before the first such root or chain is used. A client that has seen a sequence of the newer hush refuses the bundle of an older one until it starts again.
+
+## 6. A token by the credential path (added after v0.27.0)
+
+`GET /cred/<audience>` on the workload socket, for a program that already takes credentials from a hush socket and knows no SVIDs:
+
+```
+200 {"name": "<audience>", "token": "<JWT-SVID>", "expires_at": <unix seconds>}
+```
+
+- The token is the one `POST /v1/jwt-svid` gives for that one audience: the caller's own identity, five minutes. The name asked for is the audience, percent-encoded where it needs to be. No query.
+- Errors are those of section 4. A caller asks again before `expires_at`.
+- hush keeps no list of who may ask for which audience: any attested process may, as on `/v1/jwt-svid`. The service that takes the token decides who may do what.

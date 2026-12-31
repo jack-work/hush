@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `GET /cred/<audience>` on the workload socket hands a program its own token for that audience in the shape of any hush credential, `token` and `expires_at`. A program that reads credentials from a hush socket can so show who it is, with nothing to keep. [docs/identity-contracts.md](docs/identity-contracts.md), section 6
+- `hush workload bundle` prints the trust bundle, for a service that verifies tokens on another machine.
+- The whole Go suite is a flake check, `go`. A test that waited ten minutes where `/bin/true` is missing no longer needs it.
+
 ## 0.27.0
 
 **Mutual TLS between machines**

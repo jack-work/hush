@@ -128,7 +128,7 @@ signing in, status and moving a host off the old `services.hush-cred` name: [doc
 | `hush cred serve` / `hush cred login <name>` | the minter, and a terminal sign-in with the minter stopped |
 | `hush ca keygen\|root\|intermediate` | the certificate authority: a key, the root certificate, a node's intermediate |
 | `hush ca csr\|check` | the same under a CA you already have: a node's request, and whether what came back will do ([docs/existing-ca.md](docs/existing-ca.md)) |
-| `hush workload serve` / `jwt <aud>...` / `x509 <dir>` | the workload socket that issues SVIDs, and a process asking it for one |
+| `hush workload serve` / `jwt <aud>...` / `x509 <dir>` / `bundle` | the workload socket that issues SVIDs, and a process asking it for one, or for the public keys to verify them |
 | `hush workload accept` / `dial` | the two ends of a mutual TLS way between machines, each naming the other ([docs/mutual-tls.md](docs/mutual-tls.md)) |
 
 ## nobody has to start me

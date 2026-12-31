@@ -108,6 +108,13 @@ var workloadX509Cmd = &cobra.Command{
 	RunE:  runWorkloadX509,
 }
 
+var workloadBundleCmd = &cobra.Command{
+	Use:   "bundle",
+	Short: "Print the trust bundle: the roots and this node's public JWT key, for a program that verifies elsewhere",
+	Args:  cobra.NoArgs,
+	RunE:  runWorkloadBundle,
+}
+
 func init() {
 	caKeygenCmd.Flags().Bool("jwt", false, "an ECDSA P-256 key for JWT-SVIDs instead of Ed25519")
 	caKeygenCmd.Flags().String("alg", "ed25519", "ed25519, p256 or p384, for a CA that signs no Ed25519 keys")
@@ -131,11 +138,11 @@ func init() {
 	f.String("socket", "", "bind this path when not socket-activated")
 	f.String("policy", "node", "node: unit and uid identities; node+machines: also sandbox identities from --machines")
 	f.String("machines", "", "the sandbox map JSON for --policy node+machines (template, base, size, machines)")
-	for _, c := range []*cobra.Command{workloadJWTCmd, workloadX509Cmd} {
+	for _, c := range []*cobra.Command{workloadJWTCmd, workloadX509Cmd, workloadBundleCmd} {
 		c.Flags().String("trust-domain", "", "the troupe (required)")
 		c.Flags().String("socket", "", "the workload socket (default $"+workload.SocketEnv+", /run/hush/workload.sock, $XDG_RUNTIME_DIR/hush/workload.sock)")
 	}
-	workloadCmd.AddCommand(workloadServeCmd, workloadJWTCmd, workloadX509Cmd)
+	workloadCmd.AddCommand(workloadServeCmd, workloadJWTCmd, workloadX509Cmd, workloadBundleCmd)
 	rootCmd.AddCommand(workloadCmd)
 }
 
@@ -539,6 +546,23 @@ func runWorkloadJWT(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), j.Token)
+	return err
+}
+
+func runWorkloadBundle(cmd *cobra.Command, _ []string) error {
+	c, err := workloadClient(cmd)
+	if err != nil {
+		return err
+	}
+	b, err := c.Bundle(cmd.Context())
+	if err != nil {
+		return err
+	}
+	raw, err := b.Marshal()
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), string(raw))
 	return err
 }
 

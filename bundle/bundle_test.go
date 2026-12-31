@@ -6,8 +6,12 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +94,60 @@ func TestMarshalRefusesALeafAsAnAuthority(t *testing.T) {
 	leaf.IsCA = false
 	if _, err := (&bundle.Bundle{TrustDomain: "example", X509Authorities: []*x509.Certificate{&leaf}}).Marshal(); err == nil {
 		t.Fatal("marshalled a leaf")
+	}
+}
+
+func siteRoot(t *testing.T, k crypto.Signer) *x509.Certificate {
+	t.Helper()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Root"}, NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, k.Public(), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestRootsOfASitesOwnKindRoundTrip(t *testing.T) {
+	p256, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	r2048, _ := rsa.GenerateKey(rand.Reader, 2048)
+	in := &bundle.Bundle{TrustDomain: "example", X509Authorities: []*x509.Certificate{root(t), siteRoot(t, p256), siteRoot(t, p384), siteRoot(t, r2048)}}
+	raw, err := in.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := bundle.Parse("example", raw)
+	if err != nil || len(out.X509Authorities) != 4 {
+		t.Fatalf("%v\n%s", err, raw)
+	}
+	for i, c := range in.X509Authorities {
+		if !c.Equal(out.X509Authorities[i]) {
+			t.Errorf("root %d changed", i)
+		}
+	}
+	p521, _ := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	r1024, _ := rsa.GenerateKey(rand.Reader, 1024)
+	for name, k := range map[string]crypto.Signer{"P-521": p521, "RSA 1024": r1024} {
+		if _, err := (&bundle.Bundle{TrustDomain: "example", X509Authorities: []*x509.Certificate{siteRoot(t, k)}}).Marshal(); err == nil {
+			t.Errorf("%s: marshalled", name)
+		}
+	}
+	for name, k := range map[string]crypto.PublicKey{"P-384": &p384.PublicKey, "RSA": &r2048.PublicKey} {
+		if _, err := (&bundle.Bundle{TrustDomain: "example", JWTAuthorities: map[string]crypto.PublicKey{"alpha:k": k}}).Marshal(); err == nil {
+			t.Errorf("%s: marshalled as a jwt authority", name)
+		}
+	}
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
+	n := base64.RawURLEncoding.EncodeToString(r2048.N.Bytes())
+	swapped := strings.Replace(string(raw), n, base64.RawURLEncoding.EncodeToString(other.N.Bytes()), 1)
+	if swapped == string(raw) {
+		t.Fatal("no modulus in the bundle")
+	}
+	if _, err := bundle.Parse("example", []byte(swapped)); err == nil {
+		t.Error("an RSA key that is not the certificate's: parsed")
 	}
 }

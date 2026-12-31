@@ -5,11 +5,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
 	"time"
 
@@ -33,9 +35,11 @@ type jwk struct {
 	Use string   `json:"use"`
 	Kid string   `json:"kid,omitempty"`
 	Kty string   `json:"kty"`
-	Crv string   `json:"crv"`
-	X   string   `json:"x"`
+	Crv string   `json:"crv,omitempty"`
+	X   string   `json:"x,omitempty"`
 	Y   string   `json:"y,omitempty"`
+	N   string   `json:"n,omitempty"`
+	E   string   `json:"e,omitempty"`
 	X5c []string `json:"x5c,omitempty"`
 }
 
@@ -53,7 +57,7 @@ func (b *Bundle) Marshal() ([]byte, error) {
 		if !c.IsCA {
 			return nil, fmt.Errorf("x509 authority %q is not a CA", c.Subject.CommonName)
 		}
-		k, err := keyJWK(c.PublicKey)
+		k, err := authorityJWK(c.PublicKey)
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +141,10 @@ func x509Authority(k jwk) (*x509.Certificate, error) {
 	if !c.IsCA {
 		return nil, errors.New("an x509-svid authority must be a CA")
 	}
-	pub, err := jwkKey(k)
+	if err := CheckAuthorityKey(c.PublicKey); err != nil {
+		return nil, err
+	}
+	pub, err := authorityKey(k)
 	if err != nil {
 		return nil, err
 	}
@@ -196,4 +203,83 @@ func samePublic(a, b crypto.PublicKey) bool {
 	type equaler interface{ Equal(crypto.PublicKey) bool }
 	e, ok := a.(equaler)
 	return ok && e.Equal(b)
+}
+
+const (
+	minRSABits = 2048
+	maxRSABits = 8192
+)
+
+func CheckAuthorityKey(pub crypto.PublicKey) error {
+	const want = "want Ed25519, ECDSA on P-256 or P-384, or RSA of 2048 to 8192 bits"
+	switch k := pub.(type) {
+	case ed25519.PublicKey:
+		if len(k) == ed25519.PublicKeySize {
+			return nil
+		}
+		return fmt.Errorf("a malformed Ed25519 key: %s", want)
+	case *ecdsa.PublicKey:
+		if k.Curve == elliptic.P256() || k.Curve == elliptic.P384() {
+			return nil
+		}
+		return fmt.Errorf("an ECDSA key on %s: %s", k.Curve.Params().Name, want)
+	case *rsa.PublicKey:
+		if n := k.N.BitLen(); n >= minRSABits && n <= maxRSABits {
+			return nil
+		}
+		return fmt.Errorf("an RSA key of %d bits: %s", k.N.BitLen(), want)
+	}
+	return fmt.Errorf("a key of type %T: %s", pub, want)
+}
+
+func authorityJWK(pub crypto.PublicKey) (jwk, error) {
+	if err := CheckAuthorityKey(pub); err != nil {
+		return jwk{}, err
+	}
+	switch k := pub.(type) {
+	case *rsa.PublicKey:
+		return jwk{Kty: "RSA", N: b64.EncodeToString(k.N.Bytes()), E: b64.EncodeToString(big.NewInt(int64(k.E)).Bytes())}, nil
+	case *ecdsa.PublicKey:
+		if k.Curve == elliptic.P384() {
+			raw, err := k.Bytes()
+			if err != nil {
+				return jwk{}, err
+			}
+			return jwk{Kty: "EC", Crv: "P-384", X: b64.EncodeToString(raw[1:49]), Y: b64.EncodeToString(raw[49:])}, nil
+		}
+	}
+	return keyJWK(pub)
+}
+
+func authorityKey(k jwk) (crypto.PublicKey, error) {
+	switch {
+	case k.Kty == "RSA":
+		n, err := b64.DecodeString(k.N)
+		if err != nil {
+			return nil, fmt.Errorf("n: %w", err)
+		}
+		e, err := b64.DecodeString(k.E)
+		if err != nil {
+			return nil, fmt.Errorf("e: %w", err)
+		}
+		exp := new(big.Int).SetBytes(e)
+		if len(n) == 0 || exp.BitLen() > 31 {
+			return nil, errors.New("a malformed RSA key")
+		}
+		return &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(exp.Int64())}, nil
+	case k.Kty == "EC" && k.Crv == "P-384":
+		x, err := b64.DecodeString(k.X)
+		if err != nil {
+			return nil, fmt.Errorf("x: %w", err)
+		}
+		y, err := b64.DecodeString(k.Y)
+		if err != nil {
+			return nil, fmt.Errorf("y: %w", err)
+		}
+		if len(x) != 48 || len(y) != 48 {
+			return nil, errors.New("a malformed P-384 key")
+		}
+		return ecdsa.ParseUncompressedPublicKey(elliptic.P384(), append(append([]byte{4}, x...), y...))
+	}
+	return jwkKey(k)
 }

@@ -252,7 +252,7 @@ A token file with no `grant` is `refresh_token`. The module leaves
 - `interop/` has its own module: `go test ./...` inside it.
 - NixOS checks, x86_64-linux: `cred-vm`, `cred-no-container`,
   `cred-config-parse`, `cred-rename-vm`, `workload-vm`,
-  `workload-machines-vm`, `workload-unit`
+  `workload-machines-vm`, `workload-unit`, `go`
   (`nix build .#checks.x86_64-linux.<name>`).
 - Fixtures are generated keys and fake token endpoints
   (`nix/cred-fake-endpoint.py`, the test-only `nix/cred-test-identity.txt`).

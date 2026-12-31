@@ -134,6 +134,13 @@
       checks.x86_64-linux = let
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       in packagesAsChecks pkgs // {
+        go = import ./nix/go-suite.nix {
+          inherit pkgs;
+          package = self.packages.x86_64-linux.hush;
+          root = ./.;
+          without = [ ./README.md ];
+          skip = [ "TestADirectoryOfAnotherUserIsNotUsed" ];
+        };
         cred-vm = import ./nix/cred-test.nix { inherit pkgs self; };
         fence-vm = import ./nix/fence-test.nix { inherit pkgs self; };
         cred-no-container = import ./nix/cred-no-container.nix { inherit pkgs self nixpkgs; };

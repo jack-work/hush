@@ -118,22 +118,26 @@ func IssueNode(inter crypto.Signer, interCert *x509.Certificate, td, node string
 	if err != nil {
 		return nil, err
 	}
-	return issueLeaf(inter, interCert, id, pub, now, ClampTTL(ttl, NodeTTL, MinNodeTTL, MaxNodeTTL))
+	return issueLeaf(inter, interCert, interCert.NotAfter, id, pub, now, ClampTTL(ttl, NodeTTL, MinNodeTTL, MaxNodeTTL))
 }
 
 func IssueX509SVID(inter crypto.Signer, interCert *x509.Certificate, id spiffeid.ID, pub crypto.PublicKey, now time.Time, ttl time.Duration) (*x509.Certificate, error) {
+	return IssueX509SVIDUntil(inter, interCert, interCert.NotAfter, id, pub, now, ttl)
+}
+
+func IssueX509SVIDUntil(inter crypto.Signer, interCert *x509.Certificate, until time.Time, id spiffeid.ID, pub crypto.PublicKey, now time.Time, ttl time.Duration) (*x509.Certificate, error) {
 	if id.IsNode() {
 		return nil, fmt.Errorf("%s is a node identity: issue it with IssueNode", id)
 	}
-	return issueLeaf(inter, interCert, id, pub, now, ClampTTL(ttl, SVIDTTL, MinSVIDTTL, MaxSVIDTTL))
+	return issueLeaf(inter, interCert, earlier(until, interCert.NotAfter), id, pub, now, ClampTTL(ttl, SVIDTTL, MinSVIDTTL, MaxSVIDTTL))
 }
 
-func issueLeaf(inter crypto.Signer, interCert *x509.Certificate, id spiffeid.ID, pub crypto.PublicKey, now time.Time, ttl time.Duration) (*x509.Certificate, error) {
+func issueLeaf(inter crypto.Signer, interCert *x509.Certificate, until time.Time, id spiffeid.ID, pub crypto.PublicKey, now time.Time, ttl time.Duration) (*x509.Certificate, error) {
 	if !interCert.IsCA {
 		return nil, errors.New("the issuer is not a CA")
 	}
-	if !now.Before(interCert.NotAfter) {
-		return nil, fmt.Errorf("%w at %s", ErrIssuerExpired, interCert.NotAfter.Format(time.RFC3339))
+	if !now.Before(until) {
+		return nil, fmt.Errorf("%w at %s", ErrIssuerExpired, until.Format(time.RFC3339))
 	}
 	if !id.Under(IntermediateNode(interCert)) {
 		return nil, fmt.Errorf("%w: %s from node %q", ErrOutsideNode, id, IntermediateNode(interCert))
@@ -149,7 +153,7 @@ func issueLeaf(inter crypto.Signer, interCert *x509.Certificate, id spiffeid.ID,
 		SerialNumber: serial,
 		Subject:      leafSubject(id),
 		NotBefore:    now.Add(-ClockSkew),
-		NotAfter:     earlier(now.Add(ttl), interCert.NotAfter),
+		NotAfter:     earlier(now.Add(ttl), until),
 		URIs:         []*url.URL{id.URL()},
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},

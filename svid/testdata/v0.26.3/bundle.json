@@ -1,0 +1,23 @@
+{
+  "spiffe_sequence": 7,
+  "spiffe_refresh_hint": 300,
+  "keys": [
+    {
+      "use": "x509-svid",
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "3kFXRsH9xcSjAc28XC1LMTaQinlzTzwnL2y059tTy4U",
+      "x5c": [
+        "MIIBQTCB9KADAgECAhEA+9JLZEHbQhqFBPX3v3hqeTAFBgMrZXAwIDEeMBwGA1UEAxMVZmlnYXJvIHRyb3VwZSBleGFtcGxlMCAXDTI2MDEwMTAwMDAwMFoYDzIxMjYwMTAxMDAwMDAwWjAgMR4wHAYDVQQDExVmaWdhcm8gdHJvdXBlIGV4YW1wbGUwKjAFBgMrZXADIQDeQVdGwf3FxKMBzbxcLUsxNpCKeXNPPCcvbLTn21PLhaNBMD8wDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQEwGQYDVR0OBBIEEAJCjzkskF+m6z9odwYD+CswBQYDK2VwA0EAM0zHYJ2cNnsLyyMfX1VVRZkWWXTpIU8ehB+ixF83kqxmdaJ2qoQN0oekCg0K5cGBOd9ba4kO1nmuwiVBHK9XAg=="
+      ]
+    },
+    {
+      "use": "jwt-svid",
+      "kid": "alpha:FsCWPwrzq7xuMfoB",
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "MxuaiLG8Ady3AOxikMaV12TO68vOkrdfFX_l3so4pQo",
+      "y": "G4Lq_PaCpGo7zT_YTG8aO3cJZCl8ZFmK2CF963ejDHc"
+    }
+  ]
+}

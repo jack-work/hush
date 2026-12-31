@@ -69,20 +69,30 @@ func VerifyX509(chain []*x509.Certificate, b *bundle.Bundle, now time.Time) (spi
 		return spiffeid.ID{}, fmt.Errorf("%w: %v", ErrUntrusted, err)
 	}
 	for _, p := range paths {
-		if scoped(id, p) {
+		if err = scoped(id, p); err == nil {
 			return id, nil
 		}
 	}
-	return spiffeid.ID{}, fmt.Errorf("%w: %s is outside the node that issued it", ErrUntrusted, id)
+	return spiffeid.ID{}, fmt.Errorf("%w: %s is outside the node that issued it: %v", ErrUntrusted, id, err)
 }
 
-func scoped(id spiffeid.ID, path []*x509.Certificate) bool {
-	if len(path) != 3 {
-		return false
+func scoped(id spiffeid.ID, path []*x509.Certificate) error {
+	if len(path) < 3 {
+		return errors.New("no CA stands above the certificate that signed it")
 	}
-	issuer := path[1]
-	node := issuer.Subject.SerialNumber
-	return node != "" && id.Under(node)
+	for _, c := range path[1:] {
+		if err := bundle.CheckAuthorityKey(c.PublicKey); err != nil {
+			return fmt.Errorf("%q has %w", c.Subject, err)
+		}
+	}
+	node, err := IssuerNode(path[1], id.TrustDomain())
+	if err != nil {
+		return err
+	}
+	if !id.Under(node) {
+		return fmt.Errorf("the issuer is node %q", node)
+	}
+	return nil
 }
 
 type JWT struct {

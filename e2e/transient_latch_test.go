@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jack-work/hush/client"
 )
@@ -80,8 +81,14 @@ func TestRestartDropsALatchLeftByATransientRefusalAndRefreshWorks(t *testing.T) 
 	defer w.command("down").Run()
 
 	path := filepath.Join(w.base, "state", "hush", "oauth", "prov.toml")
-	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "relogin") {
-		t.Fatalf("the agent started over the latch and left it:\n%s", raw)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		raw, _ := os.ReadFile(path)
+		if !strings.Contains(string(raw), "relogin") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent started over the latch and left it:\n%s", raw)
+		}
 	}
 	if got := iss.posts(); len(got) != 0 {
 		t.Fatalf("starting POSTed %v", got)

@@ -129,6 +129,8 @@
 
       nixosModules.hush-workload = import ./nix/workload-module.nix self;
 
+      nixosModules.hush-mtls = import ./nix/mtls-module.nix self;
+
       checks.x86_64-linux = let
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       in packagesAsChecks pkgs // {
@@ -138,6 +140,7 @@
         cred-config-parse = import ./nix/cred-config-parse.nix { inherit pkgs self nixpkgs; };
         cred-rename-vm = import ./nix/cred-rename-test.nix { inherit pkgs self; };
         cred-github-app-vm = import ./nix/cred-github-app-test.nix { inherit pkgs self; };
+        mtls-vm = import ./nix/mtls-test.nix { inherit pkgs self; };
         workload-vm = import ./nix/workload-test.nix { inherit pkgs self; };
         workload-existing-ca-vm = import ./nix/workload-existing-ca-test.nix { inherit pkgs self; };
         workload-machines-vm = import ./nix/workload-machine-test.nix { inherit pkgs self; };
@@ -148,7 +151,7 @@
           doCheck = true;
           checkPhase = ''
             runHook preCheck
-            go test ./workload/
+            go test ./workload/ ./mtls/
             runHook postCheck
           '';
         });

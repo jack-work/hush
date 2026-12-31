@@ -35,6 +35,7 @@ Public (importable):
 | `svid` | `VerifyX509`, `VerifyJWT`: a subject must sit under its issuer's `/node/<node>/` |
 | `ca` | root, node intermediate, node leaf, X.509-SVID, JWT-SVID, SSH user certificate; the TTL constants |
 | `workload` | the workload socket server, attestation (pid, uid, cgroup, machined), policies, client |
+| `mtls` | mutual TLS with the workload's certificates: a source that renews them, dial, accept, a relay |
 
 Internal:
 
@@ -49,7 +50,7 @@ Internal:
 | `internal/identity`, `secrets`, `singleton`, `oskeyring`, `units`, `version` | identity holder with zeroing, per-value age encryption, flock single instance, OS keyring, the embedded user units, build version |
 | `interop` | its own `go.mod`: checks the SVID and bundle shapes against go-spiffe |
 | `e2e` | hermetic end-to-end tests of the built binary |
-| `nix/` | `cred-module.nix` (`services.hush`, and the old `services.hush-cred`), `workload-module.nix`, the checks |
+| `nix/` | `cred-module.nix` (`services.hush`, and the old `services.hush-cred`), `workload-module.nix`, `mtls-module.nix`, the checks |
 
 ## Commands (`internal/cli`)
 
@@ -71,6 +72,7 @@ A first argument that is not a built-in is a command name
 | `hush ca keygen\|root\|intermediate` | a key, the root certificate, a node's intermediate |
 | `hush ca csr\|check` | a node's request to a CA that exists, and a check of what it signed ([existing-ca.md](existing-ca.md)) |
 | `hush workload serve\|jwt\|x509` | the workload socket, and a process asking it for an SVID |
+| `hush workload accept\|dial` | the two ends of a mutual TLS way between machines (`docs/mutual-tls.md`) |
 
 `hush cred serve` and `hush cred login` default `--config` and `--state-dir` to
 the old names, `/etc/hush-cred/config.toml` and `/var/lib/hush-cred`
